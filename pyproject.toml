@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "webmapping-deces"
+version = "0.1.0"
+description = "Trajectoires de vie tirées du fichier INSEE des personnes décédées"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "pandas>=3,<4",
+    "pyarrow>=15",
+    "shapely>=2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8",
+]
+
+[tool.setuptools]
+packages = ["pipeline"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"

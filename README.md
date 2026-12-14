@@ -1,0 +1,51 @@
+# Projet webmapping décès
+
+Carte web animée tirée du fichier INSEE des personnes décédées : chaque personne
+va de son lieu de naissance à son lieu de décès (« trajectoire de vie »).
+
+## Installation
+
+```
+py -3.11 -m venv .venv
+.venv\Scripts\activate
+python -m pip install -e ".[dev]"
+```
+
+Dépendances : pandas 3 (`pandas>=3,<4`), pyarrow et shapely. pytest n'est installé
+qu'avec le groupe `dev`, d'où le `".[dev]"` ci-dessus.
+
+## Utilisation
+
+```
+python -m pytest                              # tests
+python scripts/telecharger_oppositions.py     # oppositions INSEE → data/interim/oppositions.csv
+python -m pipeline.principal preparer         # brut → data/interim/personnes-2026-m11.parquet
+python -m pipeline.principal exporter         # Parquet + oppositions → web/data/paquets-2026-m11.json
+python scripts/telecharger_contours.py        # contours Etalab, pays et capitales Natural Earth → data/raw/contours/
+python -m pipeline.principal contours         # contours et ancres → web/data/zones.geojson
+python scripts/servir.py                      # site en local : http://localhost:8000/
+```
+
+Les oppositions s'appliquent à l'export : après une nouvelle liste, relancer
+le script puis `exporter`, sans repasser par `preparer`.
+
+Les fichiers INSEE bruts vont dans `data/raw/` (non suivis par git).
+`tests/test_integration.py` vérifie les chiffres de contrôle sur
+`data/raw/deces-2026-m11.txt` ; il est sauté si ce fichier est absent. Les tests
+sur les vrais contours sont sautés si `data/raw/contours/` est vide.
+
+Les fichiers de `web/data/` sont générés : les régénérer avant de déployer.
+Le site est le dossier `web/` seul, statique, avec Leaflet embarqué dans `web/lib/`.
+Les tests du site tournent dans Edge ou Chrome sans fenêtre ; ils sont sautés si
+aucun des deux n'est trouvé.
+
+Sur la carte : choisir un mode et une zone (la carte se recentre sur la zone et
+ses flux), régler en vue d'ensemble le seuil des arcs, puis lire la frise sous la
+carte : chaque personne avance de son lieu de naissance à son lieu de décès au fil
+de sa vie, en avançant ou en remontant le temps. L'état (mode, zone, boucles,
+seuil, sens) tient dans l'adresse.
+
+Les contours des départements viennent des « Contours administratifs » d'Etalab
+(ODbL) : le pied de page du site cite les sources et `zones.geojson` reste sous ODbL.
+Les pays et leurs capitales (ancres des pays) viennent de Natural Earth.
+Règles et décisions du projet : voir `CLAUDE.md`.

@@ -1,0 +1,24 @@
+# Données : rien n'est suivi, sauf les référentiels
+/data/*
+!/data/ref/
+
+# Données du site : générées par python -m pipeline.principal exporter et contours
+/web/data/*.json
+/web/data/*.geojson
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.pytest_cache/
+
+# Environnement virtuel
+.venv/
+
+# Éditeurs et système
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

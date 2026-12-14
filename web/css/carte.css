@@ -1,0 +1,353 @@
+/* Couleurs par rôle ; carte.js relit les variables de la carte à chaque changement de thème.
+   Flux : bleu de l'emplacement 1 (contraste ≥ 3:1 sur la terre et sur la zone choisie). */
+:root {
+  color-scheme: light;
+  --page: #f9f9f9;
+  --surface: #ffffff;
+  --texte: #191919;
+  --texte-2: #666666;
+  --filet: #e7e7e7;
+  --bordure: rgba(11, 11, 11, 0.1);
+  --mer: #ffffff;
+  --terre: #e4e4e4;
+  --terre-survol: #d9d9d9;
+  --frontiere: #ffffff;
+  --zone-choisie: #cce3fd;
+  --contour-choisi: #191919;
+  --flux: #257de0;
+  --lien: #1b64be;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --page: #0b0b0b;
+    --surface: #191919;
+    --texte: #efefef;
+    --texte-2: #9c9c9c;
+    --filet: #303030;
+    --bordure: rgba(255, 255, 255, 0.1);
+    --mer: #191919;
+    --terre: #2e2e2e;
+    --terre-survol: #3a3a3a;
+    --frontiere: #191919;
+    --zone-choisie: #0e3d7e;
+    --contour-choisi: #efefef;
+    --flux: #338ced;
+    --lien: #84b9f3;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  background: var(--page);
+  color: var(--texte);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+a {
+  color: var(--lien);
+}
+
+.mise-en-page {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 23rem 1fr;
+}
+
+.panneau {
+  overflow-y: auto;
+  padding: 1rem 1.25rem;
+  background: var(--surface);
+  border-right: 1px solid var(--bordure);
+}
+
+h1 {
+  margin: 0 0 0.25rem;
+  font-size: 1.35rem;
+  font-weight: 600;
+}
+
+h2 {
+  margin: 0 0 0.35rem;
+  font-size: 1.05rem;
+  font-weight: 600;
+}
+
+.sous-titre,
+.note {
+  margin: 0 0 1rem;
+  color: var(--texte-2);
+}
+
+fieldset {
+  margin: 0 0 0.75rem;
+  padding: 0;
+  border: 0;
+}
+
+legend,
+.champ > span {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--texte-2);
+  font-size: 0.85rem;
+}
+
+.modes label,
+.case {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  padding: 0.2rem 0;
+  cursor: pointer;
+}
+
+.champ {
+  display: block;
+  margin-bottom: 0.75rem;
+}
+
+select,
+button {
+  padding: 0.35rem;
+  font: inherit;
+  color: var(--texte);
+  background: var(--surface);
+  border: 1px solid var(--bordure);
+  border-radius: 4px;
+}
+
+select {
+  width: 100%;
+}
+
+button {
+  min-width: 6.5rem;
+  padding: 0.35rem 0.75rem;
+  background: var(--page);
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input[type="range"] {
+  accent-color: var(--flux);
+}
+
+#seuil {
+  display: block;
+  width: 100%;
+  margin: 0.35rem 0 0.25rem;
+}
+
+#bloc-seuil .note {
+  margin-bottom: 0.5rem;
+}
+
+#erreur:not(:empty) {
+  padding: 0.5rem 0.75rem;
+  border-left: 3px solid #dc3c3d;
+  background: var(--page);
+}
+
+#resume {
+  margin: 1rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--filet);
+}
+
+#resume p {
+  margin: 0 0 0.5rem;
+}
+
+.chiffre {
+  font-weight: 600;
+}
+
+#legende svg {
+  display: block;
+  margin: 0.25rem 0 0.75rem;
+}
+
+#legende text {
+  fill: var(--texte-2);
+  font-size: 12px;
+}
+
+details {
+  margin-top: 0.5rem;
+}
+
+summary {
+  cursor: pointer;
+  color: var(--texte-2);
+}
+
+table {
+  width: 100%;
+  margin-top: 0.5rem;
+  border-collapse: collapse;
+  font-size: 0.85rem;
+}
+
+caption {
+  text-align: left;
+  color: var(--texte-2);
+  padding-bottom: 0.25rem;
+}
+
+th,
+td {
+  padding: 0.2rem 0.3rem;
+  border-bottom: 1px solid var(--filet);
+  text-align: left;
+}
+
+th {
+  color: var(--texte-2);
+  font-weight: 500;
+}
+
+td.nombre,
+th.nombre {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.colonne-carte {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+#carte {
+  flex: 1;
+  min-height: 0;
+  background: var(--mer);
+}
+
+.frise {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem 1rem;
+  padding: 0.5rem 1rem;
+  background: var(--surface);
+  border-top: 1px solid var(--bordure);
+}
+
+.frise label {
+  display: flex;
+  gap: 0.4rem;
+  align-items: center;
+  color: var(--texte-2);
+}
+
+.frise select {
+  width: auto;
+  color: var(--texte);
+}
+
+#date {
+  min-width: 8.5rem;
+  font-weight: 600;
+}
+
+#temps {
+  flex: 1 1 12rem;
+  min-width: 8rem;
+}
+
+#compteurs {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--texte-2);
+  font-variant-numeric: tabular-nums;
+}
+
+#compteurs:empty {
+  display: none;
+}
+
+.leaflet-container {
+  font: inherit;
+}
+
+.leaflet-bar a,
+.leaflet-bar a:hover {
+  color: var(--texte);
+  background: var(--surface);
+  border-bottom-color: var(--filet);
+}
+
+.leaflet-container .leaflet-control-attribution {
+  color: var(--texte-2);
+  background: var(--surface);
+}
+
+.leaflet-tooltip {
+  color: var(--texte);
+  background: var(--surface);
+  border-color: var(--bordure);
+}
+
+.leaflet-tooltip strong {
+  font-weight: 600;
+}
+
+.sources {
+  flex: none;
+  padding: 0.5rem 1.25rem;
+  border-top: 1px solid var(--bordure);
+  background: var(--surface);
+  color: var(--texte-2);
+  font-size: 0.78rem;
+}
+
+.sources p {
+  margin: 0;
+}
+
+@media (max-width: 50rem) {
+  body {
+    height: auto;
+  }
+
+  .mise-en-page {
+    grid-template-columns: 1fr;
+  }
+
+  .colonne-carte {
+    order: -1;
+  }
+
+  #carte {
+    flex: none;
+    height: 65vh;
+  }
+
+  .panneau {
+    border-right: 0;
+  }
+}

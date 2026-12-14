@@ -1,0 +1,10 @@
+# Fins de ligne LF partout, quel que soit core.autocrlf : les fichiers INSEE
+# et les fixtures sont en largeur fixe, un \r ajouté fausserait les longueurs.
+* text=auto eol=lf
+
+# Référentiels officiels gardés octet pour octet (CRLF compris) : leur empreinte
+# SHA-256, vérifiée par les tests, reste celle de la publication.
+data/ref/v_pays_territoire_2026.csv -text
+
+# Bibliothèques embarquées, gardées telles que publiées (leaflet.css est en CRLF).
+web/lib/** -text

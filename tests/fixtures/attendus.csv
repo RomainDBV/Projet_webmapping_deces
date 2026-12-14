@@ -1,0 +1,30 @@
+ligne,cas,sexe,date_naissance,qualite_naissance,date_deces,qualite_deces,zone_naissance,regle_naissance,zone_deces,exclusion,doublon
+1,commune actuelle,1,1940-01-27,complete,2026-10-28,complete,DEP:69,code_actuel,DEP:01,,non
+2,arrondissement de Paris,2,1952-03-14,complete,2026-11-03,complete,DEP:75,code_actuel,DEP:75,,non
+3,ancienne Seine,1,1950-06-05,complete,2026-11-04,complete,DEP:92,ancien_code,DEP:92,,non
+4,ancienne Seine-et-Oise,2,1938-09-11,complete,2026-11-05,complete,DEP:95,ancien_code,DEP:95,,non
+5,Corse avant 1976,1,1941-02-22,complete,2026-11-06,complete,DEP:2A,ancien_code,DEP:13,,non
+6,Corse actuelle,2,1980-01-01,complete,2026-11-07,complete,DEP:2B,code_actuel,DEP:2B,,non
+7,Algérie française,1,1937-04-15,complete,2026-11-08,complete,PAYS:99352,cas_special,DEP:13,,non
+8,"Algérie, code pays",2,1948-07-02,complete,2026-11-09,complete,PAYS:99352,pays,DEP:34,,non
+9,ancienne colonie,1,1930-05-19,complete,2026-11-10,complete,PAYS:99243,cas_special,DEP:94,,non
+10,code réutilisé par Mayotte,2,1990-08-10,complete,2026-11-11,complete,DEP:976,cas_special,DEP:976,,non
+11,"Saint-Martin, ex-Guadeloupe",1,1956-03-03,complete,2026-11-12,complete,COM:978,cas_special,DEP:971,,non
+12,"commune inconnue, département connu",2,1944-01-18,complete,2026-11-13,complete,DEP:06,prefixe,DEP:06,,non
+13,outre-mer (DROM),1,1962-09-09,complete,2026-11-14,complete,DEP:974,code_actuel,DEP:974,,non
+14,"commune fusionnée, même département",2,1933-07-07,complete,2026-11-15,complete,DEP:59,ancien_code,DEP:59,,non
+15,mois de naissance inconnu,1,1935-01-01,mois_impute,2026-11-16,complete,DEP:69,code_actuel,DEP:69,,non
+16,jour de naissance inconnu,2,1942-03-01,jour_impute,2026-11-17,complete,DEP:33,code_actuel,DEP:33,,non
+17,décès à l'étranger,1,1947-08-12,complete,2026-11-18,complete,DEP:29,code_actuel,PAYS:99134,,non
+18,pays sans libellé,2,1951-02-24,complete,2026-11-19,complete,PAYS:99139,pays,DEP:33,,non
+19,doublon de la ligne 1,1,1940-01-27,complete,2026-10-28,complete,DEP:69,code_actuel,DEP:01,,oui
+20,ligne de 176 caractères,1,1960-11-20,complete,2026-11-20,complete,DEP:44,code_actuel,DEP:44,,non
+21,jour de décès inconnu,2,1939-06-30,complete,2026-11-01,jour_impute,DEP:67,code_actuel,DEP:67,,non
+22,naissance après le décès,1,2026-11-20,complete,2026-11-10,complete,DEP:69,code_actuel,DEP:69,naissance_apres_deces,non
+23,année de naissance inconnue,2,,annee_inconnue,2026-11-05,complete,DEP:59,code_actuel,DEP:59,annee_inconnue,non
+24,date impossible,1,,invalide,2026-11-12,complete,DEP:21,code_actuel,DEP:21,date_invalide,non
+25,pays disparu,2,1940-05-05,complete,2026-11-21,complete,PAYS:99243,cas_special,DEP:75,,non
+26,pays inconnu,1,1945-01-01,complete,2026-11-22,complete,PAYS:INCONNU,cas_special,DEP:75,,non
+27,paquet : Lyon 1931 vers Marseille,2,1931-03-15,complete,2026-11-02,complete,DEP:69,code_actuel,DEP:13,,non
+28,paquet : Lyon 1932 vers Marseille,2,1932-06-20,complete,2026-11-09,complete,DEP:69,code_actuel,DEP:13,,non
+29,paquet : Lyon 1934 vers Marseille,2,1934-01-11,complete,2026-11-25,complete,DEP:69,code_actuel,DEP:13,,non

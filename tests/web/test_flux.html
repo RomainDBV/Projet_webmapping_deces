@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Tests de web/js/flux.js</title>
+</head>
+<body>
+<!-- Lancé par tests/test_web.py dans un navigateur sans fenêtre ; s'ouvre aussi à la main
+     en servant la racine du projet. Le bilan s'écrit dans #resultat. -->
+<pre id="resultat">en cours</pre>
+<script type="module">
+import * as flux from "/web/js/flux.js";
+
+const lignes = [];
+let echecs = 0;
+
+function egal(obtenu, attendu) {
+  return JSON.stringify(obtenu) === JSON.stringify(attendu);
+}
+
+function test(nom, corps) {
+  try {
+    corps();
+    lignes.push(`ok ${nom}`);
+  } catch (erreur) {
+    echecs += 1;
+    lignes.push(`ECHEC ${nom} : ${erreur.message}`);
+  }
+}
+
+function verifier(obtenu, attendu) {
+  if (!egal(obtenu, attendu)) {
+    throw new Error(`obtenu ${JSON.stringify(obtenu)}, attendu ${JSON.stringify(attendu)}`);
+  }
+}
+
+function leve(corps) {
+  try {
+    corps();
+  } catch {
+    return;
+  }
+  throw new Error("aucune erreur levée");
+}
+
+// Export fabriqué : 4 zones, 6 paquets, 16 personnes.
+const EXPORT = {
+  version: 1,
+  maille: { naissance: 1, deces: 1 },
+  comptes: { doublon: 1 },
+  zones: ["DEP:59", "DEP:62", "DEP:75", "PAYS:INCONNU"],
+  colonnes: flux.COLONNES,
+  paquets: [
+    [0, 0, 23000, 24310, 1, 5],
+    [0, 0, 23100, 24310, 2, 3],
+    [1, 0, 23200, 24310, 1, 2],
+    [0, 1, 23300, 24310, 2, 1],
+    [2, 0, 23400, 24310, 1, 4],
+    [3, 0, 23500, 24310, 1, 1],
+  ],
+};
+const f = (naissance, deces, poids) => ({ naissance, deces, poids });
+
+test("export : version et colonnes", () => {
+  verifier(flux.verifierExport(EXPORT), EXPORT);
+  leve(() => flux.verifierExport({ ...EXPORT, version: 2 }));
+  leve(() => flux.verifierExport({ ...EXPORT, colonnes: ["poids"] }));
+});
+
+test("nés ici, avec la boucle", () => {
+  verifier(flux.agreger(EXPORT, "nes_ici", "DEP:59", true), [f("DEP:59", "DEP:59", 8), f("DEP:59", "DEP:62", 1)]);
+});
+
+test("nés ici, sans la boucle", () => {
+  verifier(flux.agreger(EXPORT, "nes_ici", "DEP:59", false), [f("DEP:59", "DEP:62", 1)]);
+});
+
+test("morts ici, triés par poids", () => {
+  verifier(flux.agreger(EXPORT, "morts_ici", "DEP:59", true), [
+    f("DEP:59", "DEP:59", 8),
+    f("DEP:75", "DEP:59", 4),
+    f("DEP:62", "DEP:59", 2),
+    f("PAYS:INCONNU", "DEP:59", 1),
+  ]);
+});
+
+test("ensemble : la somme des poids est le nombre de personnes", () => {
+  verifier(flux.total(flux.agreger(EXPORT, "ensemble", null, true)), 16);
+  verifier(flux.total(flux.agreger(EXPORT, "ensemble", null, false)), 8);
+});
+
+test("zone absente : aucun flux", () => {
+  verifier(flux.agreger(EXPORT, "nes_ici", "DEP:01", true), []);
+});
+
+test("mode inconnu refusé", () => {
+  leve(() => flux.agreger(EXPORT, "restes", "DEP:59", true));
+});
+
+test("paquets d'une zone, selon le mode", () => {
+  verifier(flux.paquetsDe(EXPORT, "nes_ici", "DEP:59", true), EXPORT.paquets.slice(0, 2).concat([EXPORT.paquets[3]]));
+  verifier(flux.paquetsDe(EXPORT, "nes_ici", "DEP:59", false), [EXPORT.paquets[3]]);
+  verifier(flux.paquetsDe(EXPORT, "ensemble", null, true).length, 6);
+  leve(() => flux.paquetsDe(EXPORT, "restes", "DEP:59", true));
+});
+
+test("l'autre bout d'un mode, le sens de lecture et son bout d'arrivée", () => {
+  verifier(flux.autreBout("nes_ici"), "deces");
+  verifier(flux.autreBout("morts_ici"), "naissance");
+  verifier(flux.autreBout("ensemble"), "deces");
+  verifier(flux.sensParDefaut("nes_ici"), "avancer");
+  verifier(flux.sensParDefaut("morts_ici"), "remonter");
+  verifier(flux.sensParDefaut("ensemble"), "avancer");
+  verifier(flux.boutDArrivee("avancer"), "deces");
+  verifier(flux.boutDArrivee("remonter"), "naissance");
+});
+
+test("cercles : le poids de chaque zone au bout demandé", () => {
+  const morts = flux.agreger(EXPORT, "morts_ici", "DEP:59", true);
+  verifier(flux.cercles(morts, "naissance"), [
+    { zone: "DEP:59", poids: 8 },
+    { zone: "DEP:75", poids: 4 },
+    { zone: "DEP:62", poids: 2 },
+    { zone: "PAYS:INCONNU", poids: 1 },
+  ]);
+  const tous = flux.agreger(EXPORT, "ensemble", null, true);
+  verifier(flux.cercles(tous, "deces"), [{ zone: "DEP:59", poids: 15 }, { zone: "DEP:62", poids: 1 }]);
+});
+
+test("seuil : flux entre zones différentes d'au moins n personnes", () => {
+  const tous = flux.agreger(EXPORT, "ensemble", null, true);
+  verifier(flux.auDessusDuSeuil(tous, 2), [f("DEP:75", "DEP:59", 4), f("DEP:62", "DEP:59", 2)]);
+  verifier(flux.auDessusDuSeuil(tous, 1).length, 4);
+  verifier(flux.auDessusDuSeuil(tous, 5), []);
+  verifier(flux.SEUILS.includes(flux.SEUIL_DEFAUT), true);
+});
+
+test("cadre : la zone et les autres bouts qui couvrent la part demandée des personnes", () => {
+  const morts = flux.agreger(EXPORT, "morts_ici", "DEP:59", true); // 8, 4, 2, 1 : 15 personnes
+  verifier(flux.cadre(morts, "morts_ici", "DEP:59", 0.5), ["DEP:59"]);
+  verifier(flux.cadre(morts, "morts_ici", "DEP:59", 0.9), ["DEP:59", "DEP:75", "DEP:62"]);
+  verifier(flux.cadre(morts, "morts_ici", "DEP:59"), ["DEP:59", "DEP:75", "DEP:62", "PAYS:INCONNU"]);
+  const nes = flux.agreger(EXPORT, "nes_ici", "DEP:62", true); // un seul flux, vers DEP:59
+  verifier(flux.cadre(nes, "nes_ici", "DEP:62"), ["DEP:62", "DEP:59"]);
+  verifier(flux.cadre([], "nes_ici", "DEP:01"), ["DEP:01"]);
+  verifier(flux.cadre(nes, "ensemble", "DEP:62"), []);
+});
+
+test("rayon : surface proportionnelle au poids", () => {
+  verifier(flux.rayon(25, 100, 20), 10);
+  verifier(flux.rayon(100, 100, 20), 20);
+  verifier(flux.rayon(0, 100, 20), 2);
+  verifier(flux.rayon(5, 0, 20), 2);
+});
+
+test("épaisseur : racine du poids, avec un minimum", () => {
+  verifier(flux.epaisseur(100, 100, 10), 10);
+  verifier(flux.epaisseur(1, 100, 10), 1);
+  verifier(flux.epaisseur(0, 100, 10), 0.75);
+});
+
+test("courbe : de a à b, bombée à gauche du trajet", () => {
+  verifier(flux.courbe([0, 0], [10, 0], 0.2, 2), [[0, 0], [5, 1], [10, 0]]);
+  verifier(flux.courbe([10, 0], [0, 0], 0.2, 2)[1], [5, -1]);
+  verifier(flux.courbe([0, 0], [3, 4]).length, 25);
+});
+
+test("point de contrôle et point de la courbe à une fraction donnée", () => {
+  verifier(flux.controle([0, 0], [10, 0]), [5, 2]);
+  const c = flux.controle([0, 0], [10, 0]);
+  verifier(flux.pointBezier([0, 0], c, [10, 0], 0), [0, 0]);
+  verifier(flux.pointBezier([0, 0], c, [10, 0], 0.5), [5, 1]);
+  verifier(flux.pointBezier([0, 0], c, [10, 0], 1), [10, 0]);
+  const sortie = [0, 0];
+  verifier(flux.pointBezier([0, 0], c, [10, 0], 0.5, sortie) === sortie, true);
+  // Le point à la fraction i/n est le i-ème point de la courbe tracée.
+  const a = [2, 3];
+  const b = [-7, 11];
+  const trace = flux.courbe(a, b, 0.2, 4);
+  for (let i = 0; i <= 4; i++) {
+    const p = flux.pointBezier(a, flux.controle(a, b), b, i / 4);
+    verifier(Math.hypot(p[0] - trace[i][0], p[1] - trace[i][1]) < 1e-12, true);
+  }
+});
+
+test("boucle posée au-dessus de l'ancre, parcourue depuis l'ancre", () => {
+  verifier(flux.centreDeBoucle([100, 50], 10), [100, 40]);
+  const proche = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-9;
+  verifier(proche(flux.pointDeBoucle([100, 50], 10, 0), [100, 50]), true);
+  verifier(proche(flux.pointDeBoucle([100, 50], 10, 0.25), [90, 40]), true);
+  verifier(proche(flux.pointDeBoucle([100, 50], 10, 0.5), [100, 30]), true);
+  verifier(proche(flux.pointDeBoucle([100, 50], 10, 1), [100, 50]), true);
+});
+
+test("milieu d'une période et bornes de la frise", () => {
+  verifier(flux.milieu(24310, 1), 24310.5);
+  verifier(flux.milieu(24300, 12), 24306);
+  // Naissances de 23000,5 à 23500,5 ; décès à 24310,5 : la frise va du début du premier mois
+  // de naissance à la fin du dernier mois de décès.
+  verifier(flux.bornesTemps(EXPORT.paquets, EXPORT.maille), [23000, 24311]);
+  // Milieux entiers (maille 60, 12) : la frise commence un mois avant la première naissance.
+  verifier(flux.bornesTemps([[0, 0, 23040, 24300, 1, 1]], { naissance: 60, deces: 12 }), [23069, 24307]);
+  verifier(flux.bornesTemps([], EXPORT.maille), null);
+});
+
+test("fraction de vie et état à une date", () => {
+  verifier(flux.fraction(10, 10, 20), 0);
+  verifier(flux.fraction(15, 10, 20), 0.5);
+  verifier(flux.fraction(25, 10, 20), 1);
+  verifier(flux.fraction(5, 10, 20), 0);
+  verifier(flux.fraction(10, 10, 10), 1); // né et mort le même mois
+  verifier(flux.etatA(9.9, 10, 20), "a_naitre");
+  verifier(flux.etatA(10, 10, 20), "en_vie");
+  verifier(flux.etatA(20, 10, 20), "morte");
+  verifier(flux.etatA(9, 10, 10), "a_naitre");
+  verifier(flux.etatA(10, 10, 10), "morte");
+});
+
+test("comptes à une date : leur somme est le nombre de personnes", () => {
+  const { paquets, maille } = EXPORT;
+  verifier(flux.comptesA(paquets, maille, 23000), { aNaitre: 16, enVie: 0, mortes: 0 });
+  verifier(flux.comptesA(paquets, maille, 23250), { aNaitre: 6, enVie: 10, mortes: 0 });
+  verifier(flux.comptesA(paquets, maille, 24311), { aNaitre: 0, enVie: 0, mortes: 16 });
+});
+
+test("cumuls par zone : morts au lieu de décès en avançant, à naître au lieu de naissance en remontant", () => {
+  const { paquets, maille } = EXPORT;
+  const trie = (m) => [...m].sort((a, b) => a[0] - b[0]);
+  verifier(trie(flux.cumulsA(paquets, maille, 24311, "avancer")), [[0, 15], [1, 1]]);
+  verifier(trie(flux.cumulsA(paquets, maille, 24000, "avancer")), []);
+  verifier(trie(flux.cumulsA(paquets, maille, 23250, "remonter")), [[0, 1], [2, 4], [3, 1]]);
+  verifier(trie(flux.cumulsA(paquets, maille, 23000, "remonter")), [[0, 9], [1, 2], [2, 4], [3, 1]]);
+});
+
+test("mois à la française", () => {
+  verifier(flux.formaterMois(2026 * 12 + 10.5), "novembre 2026");
+  verifier(flux.formaterMois(1952 * 12 + 2), "mars 1952");
+  verifier(flux.formaterMois(1916 * 12 + 11.99), "décembre 1916");
+});
+
+test("valeurs de légende", () => {
+  verifier(flux.valeursDeLegende(1411), [1411, 400, 90]);
+  verifier(flux.valeursDeLegende(3), [3, 1]);
+  verifier(flux.valeursDeLegende(1), [1]);
+  verifier(flux.valeursDeLegende(0), []);
+});
+
+test("nombres à la française", () => {
+  verifier(flux.formater(55236), "55 236");
+  verifier(flux.formater(12), "12");
+});
+
+test("état de l'adresse", () => {
+  const etat = (mode, zone, boucles, seuil, sens) => ({ mode, zone, boucles, seuil, sens });
+  verifier(flux.lireEtat("#mode=morts_ici&zone=DEP:2A&boucles=0"), etat("morts_ici", "DEP:2A", false, 10, "remonter"));
+  verifier(flux.lireEtat(""), etat("ensemble", null, true, 10, "avancer"));
+  verifier(flux.lireEtat("#mode=nimporte&zone=DEP:13"), etat("ensemble", "DEP:13", true, 10, "avancer"));
+  verifier(flux.lireEtat("#mode=ensemble&seuil=50&sens=remonter"), etat("ensemble", null, true, 50, "remonter"));
+  verifier(flux.lireEtat("#mode=nes_ici&seuil=7&sens=nul"), etat("nes_ici", null, true, 10, "avancer"));
+  const paris = etat("nes_ici", "PAYS:99352", true, 10, "avancer");
+  verifier(flux.ecrireEtat(paris), "#mode=nes_ici&zone=PAYS:99352");
+  verifier(flux.lireEtat(flux.ecrireEtat(paris)), paris);
+  const morts = etat("morts_ici", "DEP:13", true, 10, "remonter");
+  verifier(flux.ecrireEtat(morts), "#mode=morts_ici&zone=DEP:13");
+  const tout = etat("ensemble", null, false, 50, "remonter");
+  verifier(flux.ecrireEtat(tout), "#mode=ensemble&boucles=0&seuil=50&sens=remonter");
+  verifier(flux.lireEtat(flux.ecrireEtat(tout)), tout);
+});
+
+lignes.push(`BILAN ${lignes.length - echecs} réussis, ${echecs} échecs`);
+document.getElementById("resultat").textContent = lignes.join("\n");
+</script>
+</body>
+</html>

@@ -1,0 +1,3 @@
+zone,adm0_a3,nom,motif,statut
+PAYS:99157,KOS,Kosovo,"Pas de CODEISO3 à l'INSEE, ISO_A3_EH vaut -99 dans Natural Earth",verifie
+PAYS:99237,KOR,Corée,"Corée d'avant la partition, absente du COG 2026 : Corée du Sud par convention",verifie

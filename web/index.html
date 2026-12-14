@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trajectoires de vie : décès enregistrés en novembre 2026</title>
+<link rel="stylesheet" href="lib/leaflet/leaflet.css">
+<link rel="stylesheet" href="css/carte.css">
+<script src="lib/leaflet/leaflet.js" defer></script>
+<script type="module" src="js/carte.js"></script>
+</head>
+<body>
+<div class="mise-en-page">
+  <aside class="panneau" aria-label="Commandes, résumé et légende">
+    <h1>Trajectoires de vie</h1>
+    <p class="sous-titre">Personnes dont le décès a été enregistré par l'Insee en novembre 2026, de leur lieu de naissance à leur lieu de décès.</p>
+
+    <fieldset class="modes">
+      <legend>Mode</legend>
+      <label><input type="radio" name="mode" value="nes_ici"> Nées ici : où sont-elles mortes ?</label>
+      <label><input type="radio" name="mode" value="morts_ici"> Mortes ici : où sont-elles nées ?</label>
+      <label><input type="radio" name="mode" value="ensemble"> Vue d'ensemble</label>
+    </fieldset>
+
+    <label class="champ"><span>Zone (ou cliquer sur la carte)</span>
+      <select id="choix-zone"><option value="">Choisir une zone</option></select>
+    </label>
+
+    <label class="case"><input type="checkbox" id="boucles"> Nées et mortes dans la même zone (boucles)</label>
+
+    <div class="champ" id="bloc-seuil" hidden>
+      <label for="seuil">Arcs tracés : flux d'au moins <output id="valeur-seuil" for="seuil"></output> personnes</label>
+      <input type="range" id="seuil" min="0" step="1">
+      <p class="note" id="nombre-arcs"></p>
+    </div>
+
+    <p id="erreur" role="alert"></p>
+    <section id="resume" aria-live="polite"></section>
+    <section id="legende" aria-label="Légende"></section>
+
+    <details>
+      <summary>Tableau des flux</summary>
+      <table id="tableau">
+        <caption></caption>
+        <thead><tr><th scope="col">Naissance</th><th scope="col">Décès</th><th scope="col" class="nombre">Personnes</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </details>
+  </aside>
+
+  <div class="colonne-carte">
+    <main id="carte" aria-label="Carte des trajectoires de vie"></main>
+    <section class="frise" aria-label="Frise du temps">
+      <button type="button" id="lecture" disabled></button>
+      <output id="date" for="temps">—</output>
+      <input type="range" id="temps" step="1" aria-label="Date" disabled>
+      <label>Sens
+        <select id="sens">
+          <option value="avancer">en avançant, de la naissance au décès</option>
+          <option value="remonter">en remontant, du décès à la naissance</option>
+        </select>
+      </label>
+      <label>Vitesse
+        <select id="vitesse">
+          <option value="1">1 an par seconde</option>
+          <option value="2">2 ans par seconde</option>
+          <option value="5" selected>5 ans par seconde</option>
+          <option value="10">10 ans par seconde</option>
+          <option value="20">20 ans par seconde</option>
+        </select>
+      </label>
+      <p id="compteurs"></p>
+    </section>
+  </div>
+</div>
+
+<footer class="sources">
+  <p><strong>Sources.</strong>
+    Décès : Insee, <a href="https://www.data.gouv.fr/datasets/fichier-des-personnes-decedees">Fichier des personnes décédées</a>, fichier de novembre 2026, Licence Ouverte 2.0 ; les décès dont la rediffusion fait l'objet d'une opposition auprès de l'Insee sont exclus, et aucun nom n'est conservé.
+    Codes des pays : Insee, Code officiel géographique 2026, Licence Ouverte 2.0.
+    Départements et collectivités : Etalab, <a href="https://www.data.gouv.fr/datasets/contours-administratifs">Contours administratifs</a> 2026, d'après IGN Admin Express COG, ODbL.
+    Pays et capitales : <a href="https://www.naturalearthdata.com/">Natural Earth</a>, 1:50m, domaine public.
+    Les contours de cette carte (<a href="data/zones.geojson">zones.geojson</a>) sont diffusés sous <a href="https://opendatacommons.org/licenses/odbl/">ODbL</a>.
+    Carte : <a href="https://leafletjs.com/">Leaflet</a>.
+  </p>
+</footer>
+</body>
+</html>
