@@ -33,3 +33,4 @@ ESSAI*CAS 32/                                                                   
 ESSAI*CAS 33/                                                                   21955040498405REUNION                                                     2026112997411000000033                      
 ESSAI*CAS 34/                                                                   11946050599141LEIPZIG                       REP. DEMOCRATIQUE ALLEMANDE   2026113067482000000034                      
 ESSAI*CAS 35/                                                                   219570606999                                                              2026110175115000000035                      
+ESSAI*CAS 22/                                                                   12026112069266VILLEURBANNE                                                2026111069266000000036                      

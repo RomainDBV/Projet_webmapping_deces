@@ -14,14 +14,14 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 LIGNE_1 = (FIXTURES / "deces_synthetique.txt").read_text(encoding="ascii").splitlines()[0]
 
 
-def test_ligne_19_doublon() -> None:
-    """La ligne 19 copie la ligne 1 : seule la deuxième occurrence est un doublon."""
+def test_lignes_19_et_36_doublons() -> None:
+    """La ligne 19 copie la ligne 1, la ligne 36 copie la ligne 22 (exclue) : seule la deuxième occurrence est un doublon."""
     enregistrements = list(lire_fichier(FIXTURES / "deces_synthetique.txt"))
     with open(FIXTURES / "attendus.csv", encoding="utf-8", newline="") as f:
         attendus = [a["doublon"] == "oui" for a in csv.DictReader(f)]
     doublons = marquer_doublons(e.empreinte for e in enregistrements)
     assert doublons == attendus
-    assert [e.ligne for e, d in zip(enregistrements, doublons) if d] == [19]
+    assert [e.ligne for e, d in zip(enregistrements, doublons) if d] == [19, 36]
 
 
 def _remplacer(debut: int, fin: int, texte: str) -> str:

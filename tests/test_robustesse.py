@@ -37,7 +37,7 @@ def test_memes_comptes_que_la_chaine(tmp_path: Path) -> None:
     lignes = diagnostiquer(ESSAI, Contexte(referentiel, zones_ancrees=ancrees, oppositions=oppositions))
 
     assert _section(lignes, "lecture") == {"verdict": "acceptee"}
-    assert _section(lignes, "format")["lignes_diagnostiquees"] == 35
+    assert _section(lignes, "format")["lignes_diagnostiquees"] == 36
     dates = _section(lignes, "dates")
     for qualite, n in table["qualite_naissance"].value_counts().items():
         assert dates[f"naissance_{qualite}"] == n
@@ -94,7 +94,7 @@ def test_fichier_abime(tmp_path: Path) -> None:
     abime = lire("deces-abime.txt")
     assert abime[("lecture", "verdict")] == ("refusee", "ligne 3 : 100 caractères, attendu 176 à 198")
     format_ = {cle: valeur for (section, cle), (valeur, _) in abime.items() if section == "format"}
-    assert format_ == {"lignes": "35", "lignes_crlf": "35", "lignes_utf8": "1", "lignes_latin1": "1",
-                       "longueur_hors_norme": "1", "sexe_invalide": "1", "lignes_diagnostiquees": "33"}
+    assert format_ == {"lignes": "36", "lignes_crlf": "36", "lignes_utf8": "1", "lignes_latin1": "1",
+                       "longueur_hors_norme": "1", "sexe_invalide": "1", "lignes_diagnostiquees": "34"}
     assert abime[("format", "sexe_invalide")][1] == "première ligne 7"
     assert {cle for (section, cle) in abime if section == "non_ascii"} == {"commune_naissance"}
