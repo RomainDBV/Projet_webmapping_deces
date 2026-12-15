@@ -26,6 +26,7 @@ from pipeline.contours import (
     depuis_mercator,
     ecrire_zones,
     vers_geojson,
+    TOLERANCE_FRONTIERE,
     vers_mercator,
 )
 from pipeline.pays import Pays
@@ -83,7 +84,8 @@ NATURAL_EARTH = [
     _pays_ne("ESP", "ESP", "Espagne", box(-9, 36, 3, 43)),
     _pays_ne("KOS", "-99", "Kosovo", box(20, 42, 21, 43)),
     _pays_ne("KOR", "KOR", "Corée du Sud", box(126, 34, 129, 38)),
-    _pays_ne("FRA", "FRA", "France", box(-5, 42, 8, 51), souverainete="FR1"),
+    # loin de l'Espagne : sans départements à cet endroit, cette France ne serait qu'un trou à reprendre
+    _pays_ne("FRA", "FRA", "France", box(-5, 44, 8, 51), souverainete="FR1"),
     _pays_ne("SPM", "SPM", "Saint-Pierre-et-Miquelon", box(-56.4, 46.7, -56.1, 47.1), souverainete="FR1"),
     _pays_ne("SOL", "-99", "Somaliland", box(43, 8, 48, 11)),
     _pays_ne("GRL", "GRL", "Groenland", box(-55, 60, -20, 80)),
@@ -156,6 +158,26 @@ def test_transfert() -> None:
     zones = _par_zone(construire_entites([], RUSSIE_UKRAINE, pays, {}, {}, [CRIMEE]))
     assert zones["PAYS:99155"].geometrie.equals(CONTINENT_U.union(PRESQU_ILE))
     assert zones["PAYS:99123"].geometrie.equals(CONTINENT_R)
+
+
+def test_frontieres_avec_la_france() -> None:
+    """Les voisins s'arrêtent aux départements : ce qui les recouvre est retiré, les trous de frontière
+    (moins de TOLERANCE_FRONTIERE) sont repris par le voisin qui les touche, ceux de la côte deviennent mer."""
+    assert TOLERANCE_FRONTIERE == 0.1
+    departement = box(0, 0, 10, 10)
+    natural_earth = [
+        _pays_ne("FRA", "FRA", "France", MultiPolygon([box(0, 0, 10.05, 10), box(2, 10, 4, 10.5)]), souverainete="FR1"),
+        _pays_ne("EST", "EST", "Voisin à l'est", box(10.05, 0, 20, 10)),  # trou de 0,05° : repris
+        _pays_ne("OUE", "OUE", "Voisin à l'ouest", box(-5, 0, 0.5, 10)),  # déborde de 0,5° : retiré
+        _pays_ne("ILE", "ILE", "Île au nord", box(2.5, 10.55, 3.5, 11)),  # proche du trou côtier sans le toucher
+    ]
+    entites = construire_entites([_departement("01", "Ain", departement)], natural_earth, {}, {}, {})
+    fond = {e.nom: e.geometrie for e in entites if e.zone is None}
+    assert fond["Voisin à l'est"].equals(box(10, 0, 20, 10))
+    assert fond["Voisin à l'ouest"].equals(box(-5, 0, 0, 10))
+    assert fond["Île au nord"].equals(box(2.5, 10.55, 3.5, 11))
+    assert _par_zone(entites)["DEP:01"].geometrie.equals(departement)
+    assert all(g.intersection(departement).area == 0 for g in fond.values())
 
 
 def test_secours(fabriquees: list[Entite]) -> None:

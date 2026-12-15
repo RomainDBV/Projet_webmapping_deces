@@ -35,3 +35,4 @@ ligne,cas,sexe,date_naissance,qualite_naissance,date_deces,qualite_deces,zone_na
 34,"RDA, ancien code de pays",1,1946-05-05,complete,2026-11-30,complete,PAYS:99109,cas_special,DEP:67,,non
 35,code pays mal formé,2,1957-06-06,complete,2026-11-01,complete,PAYS:INCONNU,pays,DEP:75,,non
 36,doublon de la ligne 22 (exclue) : compté comme doublon seulement,1,2026-11-20,complete,2026-11-10,complete,DEP:69,code_actuel,DEP:69,naissance_apres_deces,oui
+37,âge improbable : 136 ans au décès,2,1890-01-10,complete,2026-11-25,complete,DEP:69,code_actuel,DEP:13,age_improbable,non

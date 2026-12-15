@@ -19,8 +19,12 @@ Contour d'une zone :
   plusieurs codes INSEE ont le même ISO3, seul le code sans pays de rattachement prend
   le contour.
 Les entités Natural Earth françaises (SOV_A3 = FR1) sont écartées : la France est faite
-de ses départements et collectivités. Les autres entités qui ne sont le contour
-d'aucune zone restent en fond de carte, sans zone ni ancre.
+de ses départements et collectivités. Les voisins sont ajustés à ces contours, pour des
+frontières communes : chacun perd ce qui recouvre un département et reprend, à moins de
+TOLERANCE_FRONTIERE degré de lui, les trous que Natural Earth donnait à la France et que
+les départements laissent vides, s'ils le touchent (la côte de Saint-Martin ne va pas à
+Anguilla). Le reste de ces trous, sur les côtes, devient de la mer. Les autres entités qui
+ne sont le contour d'aucune zone restent en fond de carte, sans zone ni ancre.
 
 Ancre d'une zone, par ordre de priorité :
 1. l'ancre manuelle (data/ref/ancres_manuelles.csv), qui doit tomber dans le contour de
@@ -87,6 +91,7 @@ LATITUDE_MAX = 85.051129  # limite de Web Mercator
 RAYON_TERRE = 6_378_137.0  # m, sphère de Web Mercator
 FINESSE_POLYLABEL = 1_000  # tolérance = plus grande dimension / FINESSE_POLYLABEL
 COUPURES_SUD: Mapping[str, float] = {"COM:984": -60.0}  # zone → latitude sous laquelle son contour est coupé
+TOLERANCE_FRONTIERE = 0.1  # degré : largeur des trous de frontière qu'un voisin reprend à la France de Natural Earth
 
 STATUTS = frozenset({"verifie", "a_decider"})
 COLONNES_SECOURS = ("zone", "adm0_a3", "nom", "motif", "statut")
@@ -336,6 +341,43 @@ def _zone_dessinee(zone: str, nom: str, geometrie: BaseGeometry) -> Entite:
     return Entite(zone, nom, reduite, ancre(reduite), ANCRE_CALCULEE)
 
 
+def ajuster_a_la_france(natural_earth: list[dict[str, Any]], france: BaseGeometry) -> list[dict[str, Any]]:
+    """Les entités étrangères ajustées aux départements et collectivités (`france`), sur la grille
+    du millième de degré ; les entités françaises et les entités lointaines ne changent pas.
+
+    Les voisins sont pris dans l'ordre de leur ADM0_A3 : un trou repris par l'un ne l'est plus
+    par un autre.
+    """
+    if france.is_empty:
+        return list(natural_earth)
+    francaises = [shape(e["geometry"]) for e in natural_earth if e["properties"]["SOV_A3"] == SOUVERAINETE_FRANCE]
+    trous = shapely.difference(shapely.union_all(francaises), france, grid_size=PRECISION)
+    reste = [p for p in shapely.get_parts(trous) if not p.is_empty]
+    proche = shapely.STRtree([*shapely.get_parts(france), *reste])
+    ajustees = list(natural_earth)
+    ordre = sorted(range(len(ajustees)), key=lambda i: ajustees[i]["properties"]["ADM0_A3"])
+    for i in ordre:
+        e = ajustees[i]
+        if e["properties"]["SOV_A3"] == SOUVERAINETE_FRANCE:
+            continue
+        geometrie = shape(e["geometry"])
+        if not len(proche.query(geometrie, predicate="dwithin", distance=TOLERANCE_FRONTIERE)):
+            continue
+        repris, gardes = [], []
+        for trou in reste:
+            if trou.distance(geometrie) > 0:
+                gardes.append(trou)
+                continue
+            proche_du_voisin = geometrie.intersection(trou.envelope.buffer(TOLERANCE_FRONTIERE)).buffer(TOLERANCE_FRONTIERE)
+            pris = trou.intersection(proche_du_voisin)
+            repris.append(pris)
+            gardes.append(trou.difference(pris))
+        reste = [p for t in gardes for p in shapely.get_parts(t) if not p.is_empty]
+        nouvelle = shapely.difference(shapely.union_all([geometrie, *repris]), france, grid_size=PRECISION)
+        ajustees[i] = {**e, "geometry": mapping(nouvelle)}
+    return ajustees
+
+
 # --- Construction des zones ----------------------------------------------------------
 
 
@@ -361,14 +403,15 @@ def construire_entites(
 ) -> list[Entite]:
     """Les zones triées par identifiant, puis le fond de carte trié par nom."""
     natural_earth = transferer(natural_earth, transferts or [])
+    zones = zones_francaises(departements)
+    france = shapely.union_all([z.geometrie for z in zones], grid_size=PRECISION)
+    natural_earth = ajuster_a_la_france(natural_earth, france)
     etrangeres = [e for e in natural_earth if e["properties"]["SOV_A3"] != SOUVERAINETE_FRANCE]
     par_adm0 = {e["properties"]["ADM0_A3"]: e for e in etrangeres}
     par_iso3: dict[str, list[dict[str, Any]]] = defaultdict(list)
     for e in etrangeres:
         par_iso3[e["properties"]["ISO_A3_EH"]].append(e)
     prises: set[str] = set()  # ADM0_A3 des entités devenues le contour d'une zone
-
-    zones = zones_francaises(departements)
 
     # Pays sans rattachement d'abord : ils prennent le contour d'un ISO3 partagé.
     for p in sorted(pays.values(), key=lambda p: (p.rattachement is not None, p.code)):

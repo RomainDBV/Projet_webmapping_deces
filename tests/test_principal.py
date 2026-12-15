@@ -22,7 +22,7 @@ FIXTURES = RACINE / "tests" / "fixtures"
 REF = RACINE / "data" / "ref"
 ESSAI = FIXTURES / "deces_synthetique.txt"
 OPPOSITIONS = FIXTURES / "oppositions_synthetique.csv"
-COMPTES = {"doublon": 2, "annee_inconnue": 1, "date_invalide": 1, "naissance_apres_deces": 1}
+COMPTES = {"doublon": 2, "annee_inconnue": 1, "date_invalide": 1, "naissance_apres_deces": 1, "age_improbable": 1}
 
 
 def _vide(dossier: Path) -> Path:
@@ -76,7 +76,7 @@ def test_oppositions_a_l_export(tmp_path: Path) -> None:
     liste = tmp_path / "ligne_22.csv"
     liste.write_text("date_deces,code_lieu_deces,numero_acte\n20261110,69266,22\n", encoding="utf-8", newline="\n")
     comptes_22 = exporter(personnes, liste, tmp_path / "c.json", 1, 1).comptes
-    assert comptes_22 == {"doublon": 2, "opposition": 1, "annee_inconnue": 1, "date_invalide": 1}
+    assert comptes_22 == {"doublon": 2, "opposition": 1, "annee_inconnue": 1, "date_invalide": 1, "age_improbable": 1}
 
 
 def test_exporter_exige_les_oppositions(tmp_path: Path) -> None:

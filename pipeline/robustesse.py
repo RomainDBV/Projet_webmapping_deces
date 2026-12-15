@@ -28,7 +28,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 from pipeline.dates import ANNEE_INCONNUE, COMPLETE, INVALIDE, JOUR_IMPUTE, MOIS_IMPUTE
-from pipeline.dates import MOTIF_ANNEE_INCONNUE, MOTIF_DATE_INVALIDE, MOTIF_NAISSANCE_APRES_DECES
+from pipeline.dates import MOTIF_AGE_IMPROBABLE, MOTIF_ANNEE_INCONNUE, MOTIF_DATE_INVALIDE, MOTIF_NAISSANCE_APRES_DECES
 from pipeline.lecture import LATIN1, LONGUEUR_MAX, LONGUEUR_MIN, SEXES, UTF8, Enregistrement, LigneInvalide
 from pipeline.lecture import lignes_decodees, lire_fichier, lire_ligne
 from pipeline.lieux import ANCIEN_CODE, CAS_SPECIAL, CODE_ACTUEL, INCONNU, PAYS, PREFIXE, REGLE_INCONNU
@@ -40,7 +40,7 @@ from pipeline.principal import COLONNES_TABLE, lignes_de_table
 ENTETE = ("section", "cle", "valeur", "detail")
 EXTENSION = ".txt"
 QUALITES = (COMPLETE, JOUR_IMPUTE, MOIS_IMPUTE, ANNEE_INCONNUE, INVALIDE)
-MOTIFS_DATES = (MOTIF_ANNEE_INCONNUE, MOTIF_DATE_INVALIDE, MOTIF_NAISSANCE_APRES_DECES)
+MOTIFS_DATES = (MOTIF_ANNEE_INCONNUE, MOTIF_DATE_INVALIDE, MOTIF_NAISSANCE_APRES_DECES, MOTIF_AGE_IMPROBABLE)
 REGLES = (CAS_SPECIAL, PAYS, CODE_ACTUEL, ANCIEN_CODE, PREFIXE, REGLE_INCONNU, REGLE_NON_RENSEIGNE)
 CHAMPS = (  # où tombent les caractères non ASCII d'une ligne
     ("nom", 0, 80),

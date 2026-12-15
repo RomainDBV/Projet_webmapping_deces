@@ -37,7 +37,7 @@ def test_memes_comptes_que_la_chaine(tmp_path: Path) -> None:
     lignes = diagnostiquer(ESSAI, Contexte(referentiel, zones_ancrees=ancrees, oppositions=oppositions))
 
     assert _section(lignes, "lecture") == {"verdict": "acceptee"}
-    assert _section(lignes, "format")["lignes_diagnostiquees"] == 36
+    assert _section(lignes, "format")["lignes_diagnostiquees"] == 37
     dates = _section(lignes, "dates")
     for qualite, n in table["qualite_naissance"].value_counts().items():
         assert dates[f"naissance_{qualite}"] == n
@@ -48,6 +48,7 @@ def test_memes_comptes_que_la_chaine(tmp_path: Path) -> None:
     attendus = comptes(appliquer_oppositions(table, oppositions))
     assert {k: v for k, v in obtenus.items() if v and not k.startswith("retenues")} == attendus
     assert (obtenus["retenues_avant_oppositions"], obtenus["retenues"]) == (31, 30)
+    assert obtenus["age_improbable"] == 1  # l37, 136 ans au décès
     assert _section(lignes, "annee_deces") == table["date_deces_brute"].str[:4].value_counts().to_dict()
     # l31 : lieux inconnus, avec le libellé de naissance (vide ici) ; l30 : NON_RENSEIGNE, distinct d'INCONNU
     assert _section(lignes, "lieu_naissance_inconnu") == {"": 1}
@@ -94,7 +95,7 @@ def test_fichier_abime(tmp_path: Path) -> None:
     abime = lire("deces-abime.txt")
     assert abime[("lecture", "verdict")] == ("refusee", "ligne 3 : 100 caractères, attendu 176 à 198")
     format_ = {cle: valeur for (section, cle), (valeur, _) in abime.items() if section == "format"}
-    assert format_ == {"lignes": "36", "lignes_crlf": "36", "lignes_utf8": "1", "lignes_latin1": "1",
-                       "longueur_hors_norme": "1", "sexe_invalide": "1", "lignes_diagnostiquees": "34"}
+    assert format_ == {"lignes": "37", "lignes_crlf": "37", "lignes_utf8": "1", "lignes_latin1": "1",
+                       "longueur_hors_norme": "1", "sexe_invalide": "1", "lignes_diagnostiquees": "35"}
     assert abime[("format", "sexe_invalide")][1] == "première ligne 7"
     assert {cle for (section, cle) in abime if section == "non_ascii"} == {"commune_naissance"}

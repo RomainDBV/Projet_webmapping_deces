@@ -17,39 +17,26 @@
 
     <fieldset class="modes">
       <legend>Mode</legend>
-      <label><input type="radio" name="mode" value="nes_ici"> Nées ici : où sont-elles mortes ?</label>
-      <label><input type="radio" name="mode" value="morts_ici"> Mortes ici : où sont-elles nées ?</label>
-      <label><input type="radio" name="mode" value="ensemble"> Vue d'ensemble</label>
+      <label><input type="radio" name="mode" value="nes_ici" autocomplete="off"> Nées ici : où sont-elles mortes ?</label>
+      <label><input type="radio" name="mode" value="morts_ici" autocomplete="off"> Mortes ici : où sont-elles nées ?</label>
+      <label><input type="radio" name="mode" value="ensemble" autocomplete="off"> Vue d'ensemble</label>
     </fieldset>
 
     <label class="champ"><span>Zone (ou cliquer sur la carte)</span>
-      <select id="choix-zone"><option value="">Choisir une zone</option></select>
+      <select id="choix-zone" autocomplete="off"><option value="">Choisir une zone</option></select>
     </label>
 
-    <label class="case"><input type="checkbox" id="boucles"> Nées et mortes dans la même zone (gouttes)</label>
+    <label class="case"><input type="checkbox" id="boucles" autocomplete="off"> Nées et mortes dans la même zone (gouttes)</label>
 
     <div class="champ" id="bloc-seuil" hidden>
       <label for="seuil">Arcs tracés : flux d'au moins <output id="valeur-seuil" for="seuil"></output> personnes</label>
-      <input type="range" id="seuil" min="0" step="1">
+      <input type="range" id="seuil" min="0" step="1" autocomplete="off">
       <p class="note" id="nombre-arcs"></p>
     </div>
 
     <p id="erreur" role="alert"></p>
     <section id="resume" aria-live="polite"></section>
     <section id="legende" aria-label="Légende"></section>
-
-    <details>
-      <summary>Tableau des flux <span class="note">(survoler une ligne allume son arc)</span></summary>
-      <table id="tableau">
-        <caption></caption>
-        <thead><tr>
-          <th scope="col" aria-sort="none"><button type="button" data-tri="naissance">Naissance</button></th>
-          <th scope="col" aria-sort="none"><button type="button" data-tri="deces">Décès</button></th>
-          <th scope="col" class="nombre" aria-sort="descending"><button type="button" data-tri="poids">Personnes</button></th>
-        </tr></thead>
-        <tbody></tbody>
-      </table>
-    </details>
   </aside>
 
   <div class="colonne-carte">
@@ -57,15 +44,15 @@
     <section class="frise" aria-label="Frise du temps">
       <button type="button" id="lecture" disabled></button>
       <output id="date" for="temps">—</output>
-      <input type="range" id="temps" step="1" aria-label="Date" disabled>
+      <input type="range" id="temps" step="1" aria-label="Date" autocomplete="off" disabled>
       <label>Sens
-        <select id="sens">
+        <select id="sens" autocomplete="off">
           <option value="avancer">en avançant, de la naissance au décès</option>
           <option value="remonter">en remontant, du décès à la naissance</option>
         </select>
       </label>
       <label>Vitesse
-        <select id="vitesse">
+        <select id="vitesse" autocomplete="off">
           <option value="1">1 an par seconde</option>
           <option value="2">2 ans par seconde</option>
           <option value="5" selected>5 ans par seconde</option>
@@ -76,6 +63,23 @@
       <p id="compteurs"></p>
     </section>
   </div>
+
+  <aside class="panneau-flux" id="panneau-flux" aria-label="Tableau des flux affichés">
+    <button type="button" id="replier-flux" aria-expanded="true" aria-controls="contenu-flux" title="Replier le tableau des flux">Replier ›</button>
+    <div id="contenu-flux">
+      <h2>Flux affichés</h2>
+      <p class="note">Les arcs et les gouttes de la carte. Survoler une ligne allume son tracé.</p>
+      <table id="tableau">
+        <caption></caption>
+        <thead><tr>
+          <th scope="col" aria-sort="none"><button type="button" data-tri="naissance">Naissance</button></th>
+          <th scope="col" aria-sort="none"><button type="button" data-tri="deces">Décès</button></th>
+          <th scope="col" class="nombre" aria-sort="descending"><button type="button" data-tri="poids">Personnes</button></th>
+        </tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </aside>
 </div>
 
 <footer class="sources">

@@ -29,6 +29,7 @@ def _iso(lue: DateLue) -> str:
         pytest.param(22, id="l22 née après sa mort : exclue"),
         pytest.param(23, id="l23 00000000 : année inconnue, exclue"),
         pytest.param(24, id="l24 31 février : date impossible, exclue"),
+        pytest.param(37, id="l37 136 ans au décès : âge improbable, exclue"),
     ],
 )
 def test_dates_du_fichier_essai(ligne: int) -> None:
@@ -46,6 +47,8 @@ def test_dates_du_fichier_essai(ligne: int) -> None:
         pytest.param("20261105", "20261105", "2026-11-05", None, id="naissance le jour du décès : gardée"),
         pytest.param("20261100", "20261105", "2026-11-01", None, id="on compare les dates imputées, pas les brutes"),
         pytest.param("19400231", "00000000", "", "annee_inconnue", id="un seul motif, le premier : année inconnue avant date invalide"),
+        pytest.param("19051126", "20261125", "1905-11-26", None, id="120 ans révolus, la veille des 121 : gardée"),
+        pytest.param("19051125", "20261125", "1905-11-25", "age_improbable", id="121 ans le jour du décès : âge improbable"),
     ],
 )
 def test_regles_de_dates_hors_fichier(naissance: str, deces: str, date_naissance: str, motif: str | None) -> None:

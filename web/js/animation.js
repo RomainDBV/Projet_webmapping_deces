@@ -2,11 +2,15 @@
 // naissance au milieu de sa période de naissance et arrive à sa zone de décès au milieu de sa
 // période de décès, le long de l'arc de la carte (ou de sa goutte s'il reste dans sa zone).
 //
-// Le canvas porte aussi les cercles des deux bouts. Chaque zone a un anneau par bout, qui
-// donne son total : bleu à la zone de naissance, orange à la zone de décès. À la date de la
-// frise, un disque bleu compte les personnes pas encore nées, à leur zone de naissance, et un
-// disque orange les personnes déjà mortes, à leur zone de décès : en avançant, les bleus se
-// vident et les orange se remplissent ; en remontant, l'inverse.
+// Le canvas porte aussi les demi-cercles des deux bouts : à gauche de l'ancre les naissances
+// (bleu), à droite les décès (orange), si bien qu'une zone qui a les deux les montre toujours
+// tous les deux. Le demi-anneau donne le total ; à la date de la frise, le demi-disque bleu
+// compte les personnes pas encore nées, à leur zone de naissance, et le demi-disque orange les
+// personnes déjà mortes, à leur zone de décès : en avançant, les bleus se vident et les orange
+// se remplissent ; en remontant, l'inverse. Paquets et anneaux sont ceux qu'affiche la carte.
+//
+// La frise s'ouvre au dernier mois, toutes les personnes mortes : en remontant, c'est le début
+// de la lecture, et le cercle de départ est plein avant qu'on la lance.
 //
 // Anneaux, disques et points passent par le même calcul de pixels (versConteneur, sans
 // l'arrondi des repères intermédiaires de Leaflet) : ils restent calés entre eux à tout zoom.
@@ -37,11 +41,20 @@ const TRAJETS_DENSES = 5000;
 const DENSE = { rayon: 1.5, opacite: 0.3 };
 const OPACITE_DISQUE = 0.55;
 const TRAIT_ANNEAU = 1.5; // px
+const DEMI = { naissance: [Math.PI / 2, (3 * Math.PI) / 2], deces: [-Math.PI / 2, Math.PI / 2] }; // gauche, droite
+
+/** Trace le demi-cercle d'un bout (à gauche pour les naissances, à droite pour les décès), fermé par son diamètre. */
+function demiCercle(ctx, centre, r, bout) {
+  const [de, a] = DEMI[bout];
+  ctx.beginPath();
+  ctx.arc(centre[0], centre[1], r, de, a);
+  ctx.closePath();
+}
 
 /**
  * Relie la frise (#lecture, #temps, #date, #vitesse, #compteurs) à un calque de la carte.
- * `surAvancement(enCours)` est appelé quand la lecture quitte son bout ou y revient :
- * carte.js estompe alors les arcs, qui servent de rails aux points.
+ * `surAvancement(enCours)` est appelé quand la frise quitte le repos (lecture lancée, ou date
+ * entre les deux bouts) ou y revient : carte.js estompe alors les arcs, qui servent de rails aux points.
  */
 export function creerAnimation(carte, { surAvancement }) {
   const calque = carte.createPane("animation");
@@ -69,12 +82,14 @@ export function creerAnimation(carte, { surAvancement }) {
   const finDeLecture = () => (sens === "avancer" ? fin : debut);
   const debutDeLecture = () => (sens === "avancer" ? debut : fin);
   const estAuBout = () => (sens === "avancer" ? t >= fin : t <= debut);
+  // Arcs et gouttes ne s'estompent qu'en lecture ou à une date intermédiaire : ni à l'ouverture, ni au bout.
+  const auRepos = () => !enLecture && (t <= debut || t >= fin);
 
   /**
    * Nouvelle sélection. `anneaux` : [{ rang, bout, poids }], le total de chaque zone à chaque
    * bout, du plus gros au plus petit. La date est gardée si la clé (mode, zone, sens) ne change
-   * pas, par exemple quand on masque les boucles ; sinon la lecture s'arrête et la date va au
-   * bout de la lecture.
+   * pas, par exemple quand on masque les boucles ; sinon la lecture s'arrête et la date revient
+   * au dernier mois.
    */
   function preparer({ cle: nouvelleCle, paquets, maille, ancres, anneaux, sens: nouveauSens, rayonDe, couleurs }) {
     const nouvelle = nouvelleCle !== cle;
@@ -108,7 +123,7 @@ export function creerAnimation(carte, { surAvancement }) {
     el.temps.max = String(fin);
     if (nouvelle) {
       arreter();
-      t = finDeLecture();
+      t = fin;
     } else {
       t = Math.min(fin, Math.max(debut, t));
     }
@@ -147,7 +162,7 @@ export function creerAnimation(carte, { surAvancement }) {
   function rafraichir() {
     dessiner();
     majFrise();
-    const bout = !selection || estAuBout();
+    const bout = !selection || auRepos();
     if (bout !== auBout) {
       auBout = bout;
       surAvancement(!bout);
@@ -208,29 +223,28 @@ export function creerAnimation(carte, { surAvancement }) {
     const v = vue();
     const { ancres, anneaux, couleurs, rayonDe, trajets, xs, ys, rs } = selection;
 
-    // Disques : pas encore nées (bleu) et déjà mortes (orange), les plus gros dessous. Les
-    // centres sont arrondis au pixel, comme ceux des cercles de Leaflet qui servent au survol.
+    // Demi-disques : pas encore nées (bleu, à gauche) et déjà mortes (orange, à droite), les
+    // plus gros dessous. Les centres sont arrondis au pixel, comme ceux des cercles de Leaflet
+    // qui servent au survol.
     const { naissance, deces } = cumulsA(selection.dessinables, selection.maille, t);
     const disques = [
-      ...[...naissance].map(([rang, poids]) => [rang, poids, couleurs.naissance]),
-      ...[...deces].map(([rang, poids]) => [rang, poids, couleurs.deces]),
+      ...[...naissance].map(([rang, poids]) => [rang, poids, "naissance"]),
+      ...[...deces].map(([rang, poids]) => [rang, poids, "deces"]),
     ].sort((p, q) => q[1] - p[1]);
     ctx.globalAlpha = OPACITE_DISQUE;
-    for (const [rang, poids, couleur] of disques) {
+    for (const [rang, poids, bout] of disques) {
       versConteneur(ancres[rang], v, true, centre);
-      ctx.beginPath();
-      ctx.arc(centre[0], centre[1], rayonDe(poids), 0, 2 * Math.PI);
-      ctx.fillStyle = couleur;
+      demiCercle(ctx, centre, rayonDe(poids), bout);
+      ctx.fillStyle = couleurs[bout];
       ctx.fill();
     }
     ctx.globalAlpha = 1;
 
-    // Anneaux : le total de chaque zone, à chaque bout ; pleins au bout de la lecture.
+    // Demi-anneaux : le total de chaque zone, à chaque bout ; pleins au bout de la lecture.
     ctx.lineWidth = TRAIT_ANNEAU;
     for (const { rang, bout, poids } of anneaux) {
       versConteneur(ancres[rang], v, true, centre);
-      ctx.beginPath();
-      ctx.arc(centre[0], centre[1], rayonDe(poids), 0, 2 * Math.PI);
+      demiCercle(ctx, centre, rayonDe(poids), bout);
       ctx.strokeStyle = couleurs[bout];
       ctx.stroke();
     }
@@ -280,6 +294,8 @@ export function creerAnimation(carte, { surAvancement }) {
     t = Number(el.temps.value);
     rafraichir();
   });
+  // Au chargement, la vitesse revient à sa valeur par défaut, même si le navigateur a gardé la dernière.
+  el.vitesse.value = el.vitesse.querySelector("option[selected]").value;
   majBouton();
   majFrise();
 

@@ -1,14 +1,14 @@
-// Carte Leaflet : fond, zones cliquables (un carré pour une zone sans contour), choix du mode,
-// arcs pondérés et gouttes des personnes nées et mortes dans la même zone, cercles aux deux
-// bouts, étiquettes des plus gros cercles, recentrage sur la zone choisie, seuil de la vue
-// d'ensemble, tableau triable dont le survol allume l'arc. Les cercles et les points sont
-// dessinés par animation.js ; les calculs sont dans flux.js. Ce module ne fait que dessiner et
-// relier les commandes.
+// Carte Leaflet : fond, zones cliquables (un carré pour une zone sans contour ; un clic dans le
+// vide désélectionne), choix du mode, arcs pondérés et gouttes des personnes nées et mortes dans
+// la même zone, demi-cercles aux deux bouts, étiquettes des plus gros cercles, recentrage sur la
+// zone choisie, seuil de la vue d'ensemble et mise en évidence d'une zone, tableau des flux
+// affichés dont le survol allume l'arc. Tout ce qui est affiché part du même filtre
+// (`affichage` dans flux.js). Cercles et points sont dessinés par animation.js ; les calculs
+// sont dans flux.js. Ce module ne fait que dessiner et relier les commandes.
 
 import { creerAnimation } from "./animation.js";
 import {
-  agreger,
-  auDessusDuSeuil,
+  affichage,
   autreBout,
   cadre,
   cercles,
@@ -20,10 +20,10 @@ import {
   formaterPart,
   GOUTTE,
   lireEtat,
-  paquetsDe,
   placerEtiquettes,
   rayon,
   reperes,
+  roleDansZone,
   SEUILS,
   sensParDefaut,
   total,
@@ -35,7 +35,6 @@ import {
 const L = window.L;
 const FICHIER_PAQUETS = "data/paquets-2026-m11.json";
 const FICHIER_ZONES = "data/zones.geojson";
-const LIGNES_ENSEMBLE = 100; // lignes du tableau en vue d'ensemble
 const RAYON_MAX = 20; // px, plus grand cercle
 const RAYON_MIN = 3;
 const EPAISSEUR_MAX = 9; // px, arc le plus fort ; les gouttes sont plafonnées à cette épaisseur
@@ -59,6 +58,7 @@ const MOTIFS = {
   annee_inconnue: "années inconnues",
   date_invalide: "dates impossibles",
   naissance_apres_deces: "naissances après le décès",
+  age_improbable: "âges improbables (plus de 120 ans)",
 };
 const GROUPES = [
   ["DEP:", "Départements"],
@@ -99,10 +99,11 @@ let ancresMetres = []; // par rang de zone de l'export : [x, y] en Web Mercator,
 let gouttes = []; // { couche, ancre } : à replacer à chaque zoom
 let traces = []; // { couche, opacite } : arcs et gouttes, estompés pendant l'animation
 let traitsParCouple = new Map(); // « naissance|décès » → tracé, pour le survol du tableau
-let surligne = null; // { couche, temporaire, style }
+let surligne = null; // { couche, style } : le tracé allumé et son style d'origine
 let dernierDessin = null;
 let tri = { cle: "poids", croissant: false };
 let couleurs = {};
+let personnesRetenues = 0; // toutes les personnes de l'export
 
 // --- Outils -----------------------------------------------------------------------------
 
@@ -227,7 +228,7 @@ function creerCarte(geojson) {
       zones.get(zone).couche = couche;
       couche.bindTooltip(() => infobulle(entite.properties.nom), { sticky: true });
       couche.on({
-        click: () => choisirZone(zone),
+        click: (e) => choisirZone(zone, e),
         mouseover: () => zone !== etat.zone && couche.setStyle({ fillColor: estFrancaise(zone) ? couleurs.franceSurvol : couleurs.survol }),
         mouseout: () => coucheZones.resetStyle(couche),
       });
@@ -240,7 +241,7 @@ function creerCarte(geojson) {
     const zone = entite.properties.zone;
     const carre = new Carre(zones.get(zone).ancre, styleCarre(zone));
     carre.bindTooltip(() => infobulle(entite.properties.nom));
-    carre.on("click", () => choisirZone(zone));
+    carre.on("click", (e) => choisirZone(zone, e));
     carre.zone = zone;
     coucheCarres.addLayer(carre);
   }
@@ -250,6 +251,7 @@ function creerCarte(geojson) {
   calque.style.zIndex = 460; // au-dessus de l'animation (450), sous les infobulles (650)
   calque.style.pointerEvents = "none";
   calqueEtiquettes = L.DomUtil.create("div", "leaflet-zoom-hide", calque);
+  carte.on("click", deselectionner); // la mer, le fond de carte, le vide
   carte.on("zoomend", placerGouttes);
   carte.on("moveend resize", poserEtiquettes);
   animation = creerAnimation(carte, { surAvancement: estomper });
@@ -289,9 +291,17 @@ function estomper(enCours) {
   for (const { couche, opacite } of traces) couche.setStyle({ opacity: enCours ? opacite * ESTOMPE : opacite });
 }
 
+/** Arrête le clic : sans cela, il atteindrait la carte, qui désélectionnerait la zone. */
+function garderLeClic(e) {
+  L.DomEvent.stopPropagation(e);
+}
+
 /**
- * Dessine les arcs et les gouttes de l'état courant, et les cibles (transparentes) des
- * anneaux, que l'animation dessine ; rend ce qu'il faut pour le panneau et l'animation.
+ * Dessine les arcs et les gouttes affichés, et les cibles (transparentes) des demi-cercles, que
+ * l'animation dessine ; rend ce qu'il faut pour le panneau et l'animation. Tout part de
+ * `affichage` : arcs, gouttes, cercles, tableau, légende, points et compteurs suivent le même filtre.
+ * En vue d'ensemble, une zone choisie est mise en évidence : ses flux qui partent en bleu, ceux
+ * qui arrivent en orange, par-dessus les autres.
  */
 function dessinerFlux() {
   effacerSurlignage();
@@ -301,32 +311,36 @@ function dessinerFlux() {
   traitsParCouple = new Map();
   if (etat.mode !== "ensemble" && !etat.zone) return null;
 
-  const flux = agreger(donnees, etat.mode, etat.zone, etat.boucles);
-  const dessinables = flux.filter((f) => zones.has(f.naissance) && zones.has(f.deces));
-  const entreZones = dessinables.filter((f) => f.naissance !== f.deces);
-  const arcs = etat.mode === "ensemble" ? auDessusDuSeuil(dessinables, etat.seuil) : entreZones;
-  const enBoucle = dessinables.filter((f) => f.naissance === f.deces);
+  const { tous, flux, paquets, entreZones } = affichage(donnees, etat, (zone) => zones.has(zone));
+  const arcs = flux.filter((f) => f.naissance !== f.deces);
+  const enBoucle = flux.filter((f) => f.naissance === f.deces);
   const anneaux = ["naissance", "deces"]
-    .flatMap((bout) => cercles(dessinables, bout).map((c) => ({ ...c, bout })))
+    .flatMap((bout) => cercles(flux, bout).map((c) => ({ ...c, bout })))
     .sort((a, b) => b.poids - a.poids);
+  const sansAncre = total(tous.filter((f) => !zones.has(f.naissance) || !zones.has(f.deces)));
   // L'échelle des épaisseurs suit les arcs seuls : une goutte forte (le Nord, 1 411 personnes,
   // contre 164 pour son arc le plus fort) n'écrase plus les arcs ; elle est plafonnée.
   const maxTrait = Math.max(0, ...arcs.map((f) => f.poids)) || Math.max(0, ...enBoucle.map((f) => f.poids));
   const maxCercle = anneaux.length ? anneaux[0].poids : 0;
+  const ensemble = etat.mode === "ensemble";
+  const role = (f) => (ensemble ? roleDansZone(f, etat.zone) : null);
+  const couleurDuRole = { part: couleurs.naissance, arrive: couleurs.deces };
 
-  for (const f of [...arcs].reverse()) {
+  // Les plus forts dessus ; les flux de la zone mise en évidence par-dessus tout.
+  const ordre = [...arcs].reverse().sort((p, q) => Number(role(p) !== null) - Number(role(q) !== null));
+  for (const f of ordre) {
     const trait = L.polyline(arc(zones.get(f.naissance).ancre, zones.get(f.deces).ancre), {
-      color: couleurs.rail,
+      color: couleurDuRole[role(f)] ?? couleurs.rail,
       weight: epaisseur(f.poids, maxTrait, EPAISSEUR_MAX),
       opacity: OPACITE_ARC,
       lineCap: "round",
     });
     trait.bindTooltip(() => infobulle(`${nomDe(f.naissance)} → ${nomDe(f.deces)}`, f.poids), { sticky: true });
+    trait.on("click", garderLeClic);
     traces.push({ couche: trait, opacite: OPACITE_ARC });
     traitsParCouple.set(cleDe(f), trait);
     coucheFlux.addLayer(trait);
   }
-  const ensemble = etat.mode === "ensemble";
   const opaciteGoutte = ensemble ? GOUTTE_ENSEMBLE.opacite : OPACITE_GOUTTE;
   for (const f of enBoucle) {
     const ancre = zones.get(f.naissance).ancre;
@@ -337,24 +351,29 @@ function dessinerFlux() {
       lineJoin: "round",
     });
     couche.bindTooltip(() => infobulle(`nées et mortes : ${nomDe(f.naissance)}`, f.poids), { sticky: true });
+    couche.on("click", garderLeClic);
     gouttes.push({ couche, ancre });
     traces.push({ couche, opacite: opaciteGoutte });
     traitsParCouple.set(cleDe(f), couche);
     coucheFlux.addLayer(couche);
   }
-  // Les anneaux sont dessinés par animation.js ; ici, des cercles transparents de même
-  // taille portent l'infobulle et le clic (les plus petits, ajoutés en dernier, passent devant).
-  for (const a of anneaux) {
-    const cible = L.circleMarker(zones.get(a.zone).ancre, {
-      radius: rayon(a.poids, maxCercle, RAYON_MAX, RAYON_MIN),
+  // Les demi-cercles sont dessinés par animation.js ; ici, un cercle transparent par zone, du
+  // rayon du plus grand de ses deux demi-cercles, porte l'infobulle et le clic (les plus petits,
+  // ajoutés en dernier, passent devant).
+  const parZone = new Map();
+  for (const a of anneaux) parZone.set(a.zone, { ...parZone.get(a.zone), [a.bout]: a.poids });
+  for (const [zone, t] of [...parZone].sort((p, q) => Math.max(q[1].naissance ?? 0, q[1].deces ?? 0) - Math.max(p[1].naissance ?? 0, p[1].deces ?? 0))) {
+    const cible = L.circleMarker(zones.get(zone).ancre, {
+      radius: rayon(Math.max(t.naissance ?? 0, t.deces ?? 0), maxCercle, RAYON_MAX, RAYON_MIN),
       stroke: false,
       fillOpacity: 0,
     });
-    cible.bindTooltip(() => infobulle(`${BOUTS[a.bout]} · ${nomDe(a.zone)}`, a.poids));
-    cible.on("click", () => choisirZone(a.zone));
+    const morceaux = [t.naissance && `${formater(t.naissance)} naissances`, t.deces && `${formater(t.deces)} décès`].filter(Boolean);
+    cible.bindTooltip(() => element("span", "", element("strong", "", nomDe(zone)), ` : ${morceaux.join(", ")}`));
+    cible.on("click", (e) => choisirZone(zone, e));
     coucheFlux.addLayer(cible);
   }
-  return { flux, dessinables, entreZones, arcs, enBoucle, anneaux, maxTrait, maxCercle };
+  return { tous, flux, paquets, entreZones, arcs, enBoucle, anneaux, sansAncre, maxTrait, maxCercle };
 }
 
 // --- Surlignage d'un flux, au survol du tableau ----------------------------------------
@@ -363,28 +382,20 @@ function styleSurligne(epaisseurDeBase) {
   return { color: couleurs.contour, opacity: 1, weight: Math.max(3, epaisseurDeBase + 2) };
 }
 
-/** Allume le tracé du flux ; s'il n'est pas tracé (sous le seuil), un tracé provisoire le montre. */
+/** Allume le tracé du flux : chaque ligne du tableau est un flux affiché. */
 function surligner(f) {
   effacerSurlignage();
   const trace = traitsParCouple.get(cleDe(f));
-  if (trace) {
-    const { color, opacity, weight } = trace.options;
-    trace.setStyle(styleSurligne(weight));
-    trace.bringToFront();
-    surligne = { couche: trace, temporaire: false, style: { color, opacity, weight } };
-    return;
-  }
-  if (!zones.has(f.naissance) || !zones.has(f.deces)) return; // l'autre bout n'est pas dessiné
-  const [a, b] = [zones.get(f.naissance).ancre, zones.get(f.deces).ancre];
-  const couche = L.polyline(f.naissance === f.deces ? goutte(a) : arc(a, b), { ...styleSurligne(1), interactive: false });
-  coucheFlux.addLayer(couche);
-  surligne = { couche, temporaire: true };
+  if (!trace) return;
+  const { color, opacity, weight } = trace.options;
+  trace.setStyle(styleSurligne(weight));
+  trace.bringToFront();
+  surligne = { couche: trace, style: { color, opacity, weight } };
 }
 
 function effacerSurlignage() {
   if (!surligne) return;
-  if (surligne.temporaire) coucheFlux.removeLayer(surligne.couche);
-  else surligne.couche.setStyle(surligne.style);
+  surligne.couche.setStyle(surligne.style);
   surligne = null;
 }
 
@@ -430,7 +441,7 @@ function poserEtiquettes() {
 /** Recentre la carte sur la zone choisie et les autres bouts de ses flux (95 % des personnes). */
 function recentrer(dessin) {
   if (!dessin || etat.mode === "ensemble" || !etat.zone) return;
-  const cadrees = cadre(dessin.dessinables, etat.mode, etat.zone, PART_CADREE);
+  const cadrees = cadre(dessin.flux, etat.mode, etat.zone, PART_CADREE);
   const bornes = L.latLngBounds(cadrees.map((zone) => zones.get(zone).ancre));
   const contour = zones.get(etat.zone).couche?.getBounds();
   if (contour && contour.getEast() - contour.getWest() < CONTOUR_CADRE_MAX && contour.getNorth() - contour.getSouth() < CONTOUR_CADRE_MAX) {
@@ -441,6 +452,11 @@ function recentrer(dessin) {
 
 // --- Panneau ---------------------------------------------------------------------------
 
+function pluriel(n, singulier, plurielle) {
+  return n > 1 ? plurielle : singulier;
+}
+
+/** Le résumé décrit ce qui est affiché, avec le même filtre que la carte. */
 function ecrireResume(dessin) {
   const resume = document.getElementById("resume");
   const morceaux = [];
@@ -449,23 +465,19 @@ function ecrireResume(dessin) {
   if (etat.mode === "ensemble") {
     const r = reperes(dessin.flux);
     morceaux.push(element("h2", "", "Vue d'ensemble"));
-    morceaux.push(element("p", "grand-chiffre", formater(r.personnes)));
-    morceaux.push(element("p", "", etat.boucles ? "personnes, de leur lieu de naissance à leur lieu de décès." : "personnes nées et mortes dans des zones différentes."));
+    morceaux.push(element("p", "", chiffre(r.personnes), pluriel(r.personnes, " personne sur ", " personnes sur "), chiffre(dessin.flux.length),
+      pluriel(dessin.flux.length, " flux affiché", " flux affichés"), ", parmi ", chiffre(personnesRetenues), " personnes."));
     if (r.personnes > 0) {
-      const repere = (n, texte) => element("li", "", chiffre(n), ` ${texte} (${formaterPart(n / r.personnes)})`);
-      const liste = element("ul", "reperes", repere(r.neesALEtranger, "nées hors de France"), repere(r.mortesALEtranger, "mortes hors de France"));
-      if (etat.boucles) liste.append(repere(r.memeZone, "mortes dans leur zone de naissance"));
+      const repere = (texte, n) => element("li", "", `${texte} : `, chiffre(n), ` (${formaterPart(n / r.personnes)})`);
+      const liste = element("ul", "reperes", repere("nées hors de France", r.neesALEtranger), repere("mortes hors de France", r.mortesALEtranger));
+      if (etat.boucles) liste.append(repere("nées et mortes dans la même zone", r.memeZone));
       morceaux.push(liste);
     }
-    morceaux.push(
-      element("p", "", "Arcs : les ", chiffre(dessin.arcs.length), " flux d'au moins ", chiffre(etat.seuil), etat.seuil > 1 ? " personnes" : " personne",
-        " entre zones différentes, sur ", chiffre(dessin.entreZones.length), "."),
-    );
     if (zone) {
-      const nes = total(agreger(donnees, "nes_ici", etat.zone, etat.boucles));
-      const morts = total(agreger(donnees, "morts_ici", etat.zone, etat.boucles));
-      const sansBoucle = etat.boucles ? "" : " (hors de la zone pour l'autre lieu)";
-      morceaux.push(element("p", "zone-ensemble", `${zone} : `, chiffre(nes, "cle-naissance"), " nées ici, ", chiffre(morts, "cle-deces"), ` mortes ici${sansBoucle}. Choisir un mode pour voir ses flux.`));
+      const part = total(dessin.flux.filter((f) => roleDansZone(f, etat.zone) === "part"));
+      const arrive = total(dessin.flux.filter((f) => roleDansZone(f, etat.zone) === "arrive"));
+      morceaux.push(element("p", "", `${zone}, sur les flux affichés : `, chiffre(part, "cle-naissance"), " en partent, ",
+        chiffre(arrive, "cle-deces"), " y arrivent. Choisir un mode pour voir tous ses flux."));
     }
   } else if (!dessin) {
     morceaux.push(element("p", "", "Cliquer une zone de la carte, ou la choisir dans la liste."));
@@ -473,27 +485,26 @@ function ecrireResume(dessin) {
     const nesIci = etat.mode === "nes_ici";
     const n = total(dessin.flux);
     const autresBouts = cercles(dessin.flux, autreBout(etat.mode)).length;
-    const restes = dessin.flux.filter((f) => f.naissance === f.deces);
     morceaux.push(element("h2", "", zone));
     if (n === 0) {
-      morceaux.push(element("p", "", nesIci ? "Aucune personne née ici." : "Aucune personne morte ici."));
+      morceaux.push(element("p", "", nesIci ? "Aucune personne née ici n'est dessinée." : "Aucune personne morte ici n'est dessinée."));
     } else {
-      const sujet = nesIci ? (etat.boucles ? " personnes nées ici" : " personnes nées ici et mortes ailleurs") : etat.boucles ? " personnes mortes ici" : " personnes mortes ici et nées ailleurs";
-      morceaux.push(element("p", "", chiffre(n), sujet, nesIci ? ", mortes dans " : ", nées dans ", chiffre(autresBouts), autresBouts > 1 ? " zones." : " zone."));
-      if (restes.length) {
-        morceaux.push(element("p", "", "Dont ", chiffre(total(restes)), nesIci ? " mortes dans la zone même (goutte)." : " nées dans la zone même (goutte)."));
+      const sujet = nesIci ? (etat.boucles ? " nées ici" : " nées ici et mortes ailleurs") : etat.boucles ? " mortes ici" : " mortes ici et nées ailleurs";
+      morceaux.push(element("p", "", chiffre(n), pluriel(n, " personne", " personnes"), sujet, nesIci ? ", mortes dans " : ", nées dans ",
+        chiffre(autresBouts), pluriel(autresBouts, " zone.", " zones.")));
+      if (dessin.enBoucle.length) {
+        morceaux.push(element("p", "", "Dont ", chiffre(total(dessin.enBoucle)), nesIci ? " mortes dans la zone même (goutte)." : " nées dans la zone même (goutte)."));
       }
     }
   }
 
-  if (dessin) {
-    const nonDessinees = total(dessin.flux) - total(dessin.dessinables);
-    if (nonDessinees > 0) {
-      morceaux.push(element("p", "", chiffre(nonDessinees), nonDessinees > 1 ? " personnes dont l'autre lieu est inconnu ou non renseigné ne sont pas dessinées." : " personne dont l'autre lieu est inconnu ou non renseigné n'est pas dessinée."));
-    }
+  if (dessin && dessin.sansAncre > 0) {
+    morceaux.push(element("p", "note", formater(dessin.sansAncre), pluriel(dessin.sansAncre,
+      " personne dont un lieu est inconnu ou non renseigné n'est pas dessinée.",
+      " personnes dont un lieu est inconnu ou non renseigné ne sont pas dessinées.")));
   }
   const aPart = Object.entries(donnees.comptes).map(([motif, n]) => `${formater(n)} ${MOTIFS[motif] ?? motif}`);
-  morceaux.push(element("p", "note", `Arcs et anneaux : toutes périodes confondues. Comptés à part : ${aPart.join(", ")}.`));
+  morceaux.push(element("p", "note", `Toutes périodes confondues. Comptés à part : ${aPart.join(", ")}.`));
   resume.replaceChildren(...morceaux);
 }
 
@@ -509,72 +520,91 @@ function texteSvg(x, y, contenu) {
   return texte;
 }
 
-/** Tailles des anneaux, en trait neutre : la même échelle sert aux naissances et aux décès. */
+const SYMBOLE = { largeur: 28, hauteur: 20 };
+
+/** Demi-cercle de la légende : à gauche pour les naissances, à droite pour les décès ; plein ou en trait. */
+function demiCercle(bout, plein) {
+  const [cx, cy, r] = [SYMBOLE.largeur / 2, SYMBOLE.hauteur / 2, 8];
+  const d = bout === "naissance" ? `M ${cx} ${cy - r} A ${r} ${r} 0 0 0 ${cx} ${cy + r} Z` : `M ${cx} ${cy - r} A ${r} ${r} 0 0 1 ${cx} ${cy + r} Z`;
+  return plein ? svg("path", { d, fill: couleurs[bout], "fill-opacity": 0.55 }) : svg("path", { d, fill: "none", stroke: couleurs[bout], "stroke-width": 1.5 });
+}
+
+/** Une ligne de la légende : un symbole, puis son libellé. */
+function ligneDeLegende(formes, ...libelle) {
+  const dessin = svg("svg", { width: SYMBOLE.largeur, height: SYMBOLE.hauteur, "aria-hidden": "true" });
+  dessin.append(...formes);
+  return element("li", "", dessin, element("span", "", ...libelle));
+}
+
+function trait(couleur, opacite = OPACITE_ARC) {
+  return svg("path", { d: "M 3 15 Q 14 1 25 15", fill: "none", stroke: couleur, "stroke-opacity": opacite, "stroke-width": 2.5, "stroke-linecap": "round" });
+}
+
+/** Tailles des demi-cercles : valeurs rondes, à la même échelle pour les naissances et les décès. */
 function legendeCercles(maxCercle) {
   const valeurs = valeursDeLegende(maxCercle);
-  const hauteur = 2 * RAYON_MAX + 16; // marge pour les étiquettes
+  const hauteur = 2 * RAYON_MAX + 4;
   const dessin = svg("svg", { width: 220, height: hauteur, role: "img", "aria-label": "Tailles des cercles" });
   const cx = RAYON_MAX + 2;
   let basEtiquette = -14; // les étiquettes descendent d'au moins 14 px l'une après l'autre
   for (const valeur of valeurs) {
     const r = rayon(valeur, maxCercle, RAYON_MAX, RAYON_MIN);
     const cy = hauteur - 2 - r;
-    const y = Math.max(cy - r, basEtiquette + 14);
+    const y = Math.max(cy - r + 4, basEtiquette + 14);
     basEtiquette = y;
-    dessin.append(svg("circle", { cx, cy, r, fill: "none", stroke: couleurs.texte2, "stroke-width": 1.5 }));
-    dessin.append(svg("polyline", { points: `${cx},${cy - r} ${2 * RAYON_MAX + 6},${cy - r} ${2 * RAYON_MAX + 12},${y}`, fill: "none", stroke: couleurs.texte2, "stroke-width": 0.5 }));
-    dessin.append(texteSvg(2 * RAYON_MAX + 16, y + 4, formater(valeur)));
+    dessin.append(svg("circle", { cx, cy, r, fill: "none", stroke: couleurs.texte2, "stroke-width": 1 }));
+    dessin.append(texteSvg(2 * RAYON_MAX + 12, y, formater(valeur)));
   }
   return dessin;
 }
 
-function legendeArcs(maxTrait, avecGoutte) {
+/** Épaisseurs des arcs : valeurs rondes. */
+function legendeArcs(maxTrait) {
   const valeurs = valeursDeLegende(maxTrait);
-  const lignes = valeurs.length + (avecGoutte ? 1 : 0);
-  const dessin = svg("svg", { width: 220, height: 22 * lignes + (avecGoutte ? 16 : 0), role: "img", "aria-label": "Épaisseurs des arcs" });
+  const dessin = svg("svg", { width: 220, height: 18 * valeurs.length, role: "img", "aria-label": "Épaisseurs des arcs" });
   valeurs.forEach((valeur, i) => {
-    const y = 11 + 22 * i;
+    const y = 9 + 18 * i;
     dessin.append(svg("line", { x1: 4, y1: y, x2: 2 * RAYON_MAX, y2: y, stroke: couleurs.rail, "stroke-opacity": OPACITE_ARC, "stroke-width": epaisseur(valeur, maxTrait, EPAISSEUR_MAX), "stroke-linecap": "round" }));
-    dessin.append(texteSvg(2 * RAYON_MAX + 16, y + 4, formater(valeur)));
+    dessin.append(texteSvg(2 * RAYON_MAX + 12, y + 4, formater(valeur)));
   });
-  if (avecGoutte) {
-    const y = 22 * valeurs.length + 30;
-    const forme = { ...GOUTTE, longueur: 26, largeur: 17 }; // goutte réduite de moitié
-    const points = courbeDeGoutte([RAYON_MAX, y], forme).map(([x, yy]) => `${x.toFixed(1)},${yy.toFixed(1)}`).join(" ");
-    dessin.append(svg("polyline", { points, fill: "none", stroke: couleurs.rail, "stroke-opacity": OPACITE_GOUTTE, "stroke-width": 2.5, "stroke-linejoin": "round" }));
-    dessin.append(texteSvg(2 * RAYON_MAX + 16, y - 6, "nées et mortes dans la zone"));
-  }
   return dessin;
 }
 
+/** Légende sobre : les symboles affichés, puis les tailles et les épaisseurs en valeurs rondes. */
 function ecrireLegende(dessin) {
   const legende = document.getElementById("legende");
   if (!dessin || dessin.maxCercle === 0) {
     legende.replaceChildren();
     return;
   }
-  const morceaux = [
-    element("p", "note", element("span", "cle-naissance", "naissances"), " et ", element("span", "cle-deces", "décès"),
-      " : un anneau par zone et par bout du trajet, de surface proportionnelle au nombre de personnes."),
-    legendeCercles(dessin.maxCercle),
-    element("p", "note", "À la date de la frise, le disque bleu compte les personnes pas encore nées, à leur lieu de naissance, et le disque orange les personnes déjà mortes, à leur lieu de décès. En avançant, les disques bleus se vident et les orange se remplissent ; en remontant, l'inverse."),
-    element("p", "note", element("span", "cle-vivant", "Points"), " : personnes en vie à cette date, sur l'arc de leur lieu de naissance à leur lieu de décès, à proportion de leur vie écoulée. Un point par paquet (même trajet, même mois de naissance et de décès, même sexe), de surface proportionnelle à son effectif."),
-  ];
-  if (dessin.maxTrait > 0) {
-    const epaisseurGoutte = etat.mode === "ensemble" ? "en trait fin dans la vue d'ensemble" : "d'épaisseur plafonnée à celle de l'arc le plus fort";
-    morceaux.push(element("p", "note", `Arcs : épaisseur proportionnelle à la racine du nombre de personnes ; un arc bombe à gauche de son trajet. Goutte : personnes nées et mortes dans la même zone, ${epaisseurGoutte}. Arcs et gouttes s'estompent pendant l'animation.`));
-    morceaux.push(legendeArcs(dessin.maxTrait, dessin.enBoucle.length > 0));
+  const symboles = element("ul", "symboles",
+    ligneDeLegende([demiCercle("naissance", false)], "Naissances, total par zone"),
+    ligneDeLegende([demiCercle("deces", false)], "Décès, total par zone"),
+    ligneDeLegende([demiCercle("naissance", true)], "Pas encore nées, à la date de la frise"),
+    ligneDeLegende([demiCercle("deces", true)], "Déjà mortes, à la date de la frise"),
+    ligneDeLegende([svg("circle", { cx: 14, cy: 10, r: 3, fill: couleurs.vivant, stroke: couleurs.surface, "stroke-width": 1 })], "En vie, sur son trajet (un point par paquet)"),
+  );
+  if (dessin.arcs.length) symboles.append(ligneDeLegende([trait(couleurs.rail)], "Flux de la naissance au décès, bombé à gauche"));
+  if (etat.mode === "ensemble" && etat.zone) {
+    symboles.append(ligneDeLegende([trait(couleurs.naissance)], `Flux qui partent de ${nomDe(etat.zone)}`));
+    symboles.append(ligneDeLegende([trait(couleurs.deces)], `Flux qui arrivent à ${nomDe(etat.zone)}`));
   }
+  if (dessin.enBoucle.length) {
+    const forme = { ...GOUTTE, longueur: 13, largeur: 9 };
+    const points = courbeDeGoutte([14, 18], forme).map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+    symboles.append(ligneDeLegende([svg("polyline", { points, fill: "none", stroke: couleurs.rail, "stroke-opacity": OPACITE_GOUTTE, "stroke-width": 1.5, "stroke-linejoin": "round" })], "Nées et mortes dans la même zone"));
+  }
+  const morceaux = [symboles, element("p", "legende-titre", "Personnes par zone"), legendeCercles(dessin.maxCercle)];
+  if (dessin.maxTrait > 0) morceaux.push(element("p", "legende-titre", "Personnes par flux"), legendeArcs(dessin.maxTrait));
   legende.replaceChildren(...morceaux);
 }
 
+/** Le tableau montre exactement les flux affichés : arcs et gouttes. */
 function ecrireTableau(dessin) {
   const tableau = document.getElementById("tableau");
   const flux = dessin ? dessin.flux : [];
-  const forts = etat.mode === "ensemble" ? flux.slice(0, LIGNES_ENSEMBLE) : flux; // flux triés par poids
-  const lignes = trierFlux(forts, tri.cle, tri.croissant, nomDe);
-  tableau.caption.textContent =
-    forts.length < flux.length ? `Les ${formater(forts.length)} flux les plus forts, sur ${formater(flux.length)}` : `${formater(flux.length)} flux`;
+  const lignes = trierFlux(flux, tri.cle, tri.croissant, nomDe);
+  tableau.caption.textContent = `${formater(flux.length)} ${pluriel(flux.length, "flux affiché", "flux affichés")}, ${formater(total(flux))} ${pluriel(total(flux), "personne", "personnes")}`;
   for (const th of tableau.tHead.rows[0].cells) {
     const cle = th.querySelector("button").dataset.tri;
     th.setAttribute("aria-sort", cle !== tri.cle ? "none" : tri.croissant ? "ascending" : "descending");
@@ -597,7 +627,7 @@ function ecrireSeuil(dessin) {
   const nombre = document.getElementById("nombre-arcs");
   nombre.replaceChildren();
   if (etat.mode === "ensemble" && dessin) {
-    nombre.append(chiffre(dessin.arcs.length), dessin.arcs.length > 1 ? " arcs tracés sur " : " arc tracé sur ", chiffre(dessin.entreZones.length), " flux entre zones différentes.");
+    nombre.append(chiffre(dessin.arcs.length), pluriel(dessin.arcs.length, " arc tracé sur ", " arcs tracés sur "), chiffre(dessin.entreZones), " flux entre zones différentes.");
   }
 }
 
@@ -623,6 +653,7 @@ function remplirChoix() {
   document.getElementById("seuil").max = String(SEUILS.length - 1);
 }
 
+/** Les commandes reprennent l'état : celui de l'adresse, sinon les valeurs par défaut. */
 function synchroniserCommandes() {
   for (const radio of document.querySelectorAll('input[name="mode"]')) radio.checked = radio.value === etat.mode;
   document.getElementById("boucles").checked = etat.boucles;
@@ -646,7 +677,7 @@ function mettreAJour({ recentrer: aRecentrer = false } = {}) {
   ecrireSeuil(dessin);
   animation.preparer({
     cle: `${etat.mode}|${etat.zone}|${etat.sens}`,
-    paquets: dessin ? paquetsDe(donnees, etat.mode, etat.zone, etat.boucles) : [],
+    paquets: dessin ? dessin.paquets : [],
     maille: donnees.maille,
     ancres: ancresMetres,
     anneaux: dessin ? dessin.anneaux.map(({ zone, bout, poids }) => ({ rang: rangs.get(zone), bout, poids })) : [],
@@ -658,9 +689,34 @@ function mettreAJour({ recentrer: aRecentrer = false } = {}) {
   if (aRecentrer) recentrer(dessin);
 }
 
-function choisirZone(zone) {
+/** Choisit la zone ; en vue d'ensemble, ses flux sont mis en évidence, sans changer de mode. */
+function choisirZone(zone, evenement) {
+  if (evenement) garderLeClic(evenement);
   etat.zone = zone;
   mettreAJour({ recentrer: true });
+}
+
+/** Un clic dans la mer, sur le fond de carte ou dans le vide désélectionne la zone. */
+function deselectionner() {
+  if (!etat.zone) return;
+  etat.zone = null;
+  mettreAJour();
+}
+
+/** Le panneau des flux se replie et se rouvre ; la carte reprend la place libérée. */
+function brancherPanneauFlux() {
+  const panneau = document.getElementById("panneau-flux");
+  const bouton = document.getElementById("replier-flux");
+  bouton.addEventListener("click", () => {
+    const ouvert = bouton.getAttribute("aria-expanded") === "true";
+    bouton.setAttribute("aria-expanded", String(!ouvert));
+    bouton.textContent = ouvert ? "Flux ‹" : "Replier ›";
+    bouton.title = ouvert ? "Ouvrir le tableau des flux" : "Replier le tableau des flux";
+    panneau.classList.toggle("replie", ouvert);
+    document.getElementById("contenu-flux").hidden = ouvert;
+    carte.invalidateSize();
+    poserEtiquettes();
+  });
 }
 
 function brancherCommandes() {
@@ -695,6 +751,7 @@ function brancherCommandes() {
       ecrireTableau(dernierDessin);
     });
   }
+  brancherPanneauFlux();
   window.addEventListener("hashchange", () => {
     Object.assign(etat, lireEtat(location.hash));
     mettreAJour({ recentrer: true });
@@ -717,6 +774,7 @@ async function demarrer() {
   try {
     const [paquets, geojson] = await Promise.all([lireJson(FICHIER_PAQUETS), lireJson(FICHIER_ZONES)]);
     donnees = verifierExport(paquets);
+    personnesRetenues = donnees.paquets.reduce((somme, p) => somme + p[5], 0);
     lireCouleurs();
     creerCarte(geojson);
     remplirChoix();

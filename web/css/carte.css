@@ -83,7 +83,7 @@ a {
   flex: 1;
   min-height: 0;
   display: grid;
-  grid-template-columns: 23rem 1fr;
+  grid-template-columns: 23rem 1fr auto;
 }
 
 .panneau {
@@ -196,7 +196,7 @@ input[type="range"] {
 }
 
 .chiffre {
-  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Pastilles de couleur devant un nombre ou un mot : la couleur porte le bout du trajet, le
@@ -226,34 +226,37 @@ input[type="range"] {
   box-shadow: 0 0 0 1px var(--surface);
 }
 
-.grand-chiffre {
-  margin: 0.25rem 0 0 !important;
-  font-size: 2rem;
-  font-weight: 600;
-  line-height: 1.1;
-  font-variant-numeric: tabular-nums;
-}
-
 .reperes {
-  margin: 0.5rem 0 0.75rem;
+  margin: 0 0 0.5rem;
   padding: 0;
   list-style: none;
 }
 
-.reperes li {
-  padding: 0.1rem 0 0.1rem 0.6rem;
-  border-left: 2px solid var(--filet);
+/* Légende : un symbole par ligne, aligné sur une colonne, puis les tailles en valeurs rondes. */
+.symboles {
+  display: grid;
+  gap: 0.15rem;
+  margin: 0 0 0.75rem;
+  padding: 0;
+  list-style: none;
 }
 
-.zone-ensemble {
-  padding: 0.5rem 0.6rem;
-  background: var(--page);
-  border-radius: 4px;
+.symboles li {
+  display: grid;
+  grid-template-columns: 28px 1fr;
+  gap: 0.5rem;
+  align-items: center;
 }
 
-#legende svg {
+.legende-titre {
+  margin: 0.5rem 0 0.25rem;
+  color: var(--texte-2);
+  font-size: 0.85rem;
+}
+
+#legende > svg {
   display: block;
-  margin: 0.25rem 0 0.75rem;
+  margin: 0 0 0.5rem;
 }
 
 #legende text {
@@ -329,6 +332,39 @@ td.nombre,
 th.nombre {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+/* Tableau des flux affichés, à droite de la carte, repliable. */
+.panneau-flux {
+  width: 22rem;
+  overflow-y: auto;
+  padding: 0.75rem 1rem;
+  background: var(--surface);
+  border-left: 1px solid var(--bordure);
+}
+
+.panneau-flux.replie {
+  width: auto;
+  padding: 0.75rem 0.4rem;
+}
+
+#replier-flux {
+  display: block;
+  min-width: 0;
+  margin-left: auto;
+  padding: 0.2rem 0.5rem;
+  color: var(--texte-2);
+  font-size: 0.85rem;
+}
+
+.panneau-flux table {
+  margin-top: 0;
+}
+
+.panneau-flux thead th {
+  position: sticky;
+  top: -0.75rem;
+  background: var(--surface);
 }
 
 .colonne-carte {
@@ -467,5 +503,11 @@ th.nombre {
 
   .panneau {
     border-right: 0;
+  }
+
+  .panneau-flux {
+    width: auto;
+    border-left: 0;
+    border-top: 1px solid var(--bordure);
   }
 }

@@ -1,5 +1,5 @@
-// Calculs de la carte, sans Leaflet ni DOM : agrégation des paquets, échelles, seuil et
-// cadrage, géométrie des arcs et des gouttes, passage des mètres aux pixels, temps de la
+// Calculs de la carte, sans Leaflet ni DOM : agrégation des paquets, filtre de l'affichage,
+// échelles et cadrage, géométrie des arcs et des gouttes, passage des mètres aux pixels, temps de la
 // frise, étiquettes, tri du tableau, état de l'adresse.
 // Testé par tests/web/test_flux.html.
 
@@ -119,9 +119,30 @@ export function total(flux) {
   return flux.reduce((somme, f) => somme + f.poids, 0);
 }
 
-/** Les flux entre zones différentes d'au moins `seuil` personnes, dans l'ordre reçu. */
-export function auDessusDuSeuil(flux, seuil) {
-  return flux.filter((f) => f.naissance !== f.deces && f.poids >= seuil);
+/**
+ * Ce que la carte affiche, sous un seul filtre : les flux du mode et de la zone, sans les
+ * gouttes si elles sont masquées, dont les deux bouts sont dessinables (`dessinable(zone)`),
+ * et en vue d'ensemble d'au moins `etat.seuil` personnes. Arcs, gouttes, cercles, tableau,
+ * légende, points animés et compteurs partent tous de `flux` et de `paquets`.
+ * `tous` : les flux du mode avant ce filtre ; `entreZones` : ses flux dessinables entre zones différentes.
+ */
+export function affichage(donnees, etat, dessinable) {
+  const tous = agreger(donnees, etat.mode, etat.zone, etat.boucles);
+  const dessinables = tous.filter((f) => dessinable(f.naissance) && dessinable(f.deces));
+  const flux = etat.mode === "ensemble" ? dessinables.filter((f) => f.poids >= etat.seuil) : dessinables;
+  const gardes = new Set(flux.map((f) => `${f.naissance}|${f.deces}`));
+  const paquets = paquetsDe(donnees, etat.mode, etat.zone, etat.boucles).filter(([n, d]) =>
+    gardes.has(`${donnees.zones[n]}|${donnees.zones[d]}`),
+  );
+  const entreZones = dessinables.filter((f) => f.naissance !== f.deces).length;
+  return { tous, flux, paquets, entreZones };
+}
+
+/** Rôle d'un flux pour une zone mise en évidence : « part » (né là, mort ailleurs), « arrive » (l'inverse), sinon null. */
+export function roleDansZone(f, zone) {
+  if (!zone || f.naissance === f.deces) return null;
+  if (f.naissance === zone) return "part";
+  return f.deces === zone ? "arrive" : null;
 }
 
 /**
@@ -376,9 +397,9 @@ export function formater(n) {
 }
 
 /**
- * État de la carte lu dans l'adresse : #mode=nes_ici&zone=DEP:75&boucles=0&seuil=50&sens=remonter.
- * Vue d'ensemble par défaut ; un seuil hors de SEUILS donne SEUIL_DEFAUT ; sans sens valide,
- * celui du mode.
+ * État de la carte lu dans l'adresse : #mode=nes_ici&zone=DEP:75&boucles=1&seuil=50&sens=remonter.
+ * Vue d'ensemble par défaut, gouttes masquées sauf `boucles=1` ; un seuil hors de SEUILS donne
+ * SEUIL_DEFAUT ; sans sens valide, celui du mode.
  */
 export function lireEtat(hash) {
   const parametres = new URLSearchParams(hash.replace(/^#/, ""));
@@ -388,7 +409,7 @@ export function lireEtat(hash) {
   return {
     mode,
     zone: parametres.get("zone") || null,
-    boucles: parametres.get("boucles") !== "0",
+    boucles: parametres.get("boucles") === "1",
     seuil: SEUILS.includes(seuil) ? seuil : SEUIL_DEFAUT,
     sens: SENS.includes(sens) ? sens : sensParDefaut(mode),
   };
@@ -398,7 +419,7 @@ export function lireEtat(hash) {
 export function ecrireEtat(etat) {
   const parametres = new URLSearchParams({ mode: etat.mode });
   if (etat.zone) parametres.set("zone", etat.zone);
-  if (!etat.boucles) parametres.set("boucles", "0");
+  if (etat.boucles) parametres.set("boucles", "1");
   if (etat.seuil !== SEUIL_DEFAUT) parametres.set("seuil", String(etat.seuil));
   if (etat.sens !== sensParDefaut(etat.mode)) parametres.set("sens", etat.sens);
   return `#${parametres.toString().replace(/%3A/g, ":")}`;

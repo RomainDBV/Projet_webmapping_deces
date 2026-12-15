@@ -139,34 +139,54 @@ def _nombre(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
+def _affichage(mode: str, zone: str | None, seuil: int) -> list[list[int]]:
+    """Les paquets que la page doit afficher, recalculés ici sans le JavaScript : gouttes masquées
+    (défaut), deux bouts ancrés, et en vue d'ensemble des flux d'au moins `seuil` personnes."""
+    export = json.loads(PAQUETS.read_text(encoding="utf-8"))
+    entites = json.loads(ZONES.read_text(encoding="utf-8"))["features"]
+    ancrees = {e["properties"]["zone"] for e in entites if e["properties"]["zone"] and e["properties"]["ancre"]}
+    rangs = {z for z, nom in enumerate(export["zones"]) if nom in ancrees}
+    rang = export["zones"].index(zone) if zone else None
+    paquets = [
+        p for p in export["paquets"]
+        if p[0] != p[1] and p[0] in rangs and p[1] in rangs
+        and (mode != "nes_ici" or p[0] == rang) and (mode != "morts_ici" or p[1] == rang)
+    ]
+    poids: dict[tuple[int, int], int] = {}
+    for p in paquets:
+        poids[(p[0], p[1])] = poids.get((p[0], p[1]), 0) + p[5]
+    if mode == "ensemble":
+        paquets = [p for p in paquets if poids[(p[0], p[1])] >= seuil]
+    return paquets
+
+
 @avec_navigateur
 @avec_donnees
 @pytest.mark.parametrize(
-    "mode, zone",
+    "adresse, mode, zone",
     [
-        pytest.param("nes_ici", "DEP:75", id="Paris, nées ici : en avançant, la frise s'ouvre au bout, toutes mortes"),
-        pytest.param("morts_ici", "DEP:13", id="Bouches-du-Rhône, mortes ici : en remontant, la frise s'ouvre au début"),
+        pytest.param("", "ensemble", None, id="vue d'ensemble par défaut : seuil 10, gouttes masquées"),
+        pytest.param("#mode=nes_ici&zone=DEP:75", "nes_ici", "DEP:75", id="Paris, nées ici"),
+        pytest.param("#mode=morts_ici&zone=DEP:13", "morts_ici", "DEP:13", id="Bouches-du-Rhône, mortes ici : en remontant, le cercle de départ est plein"),
     ],
 )
-def test_page_de_la_carte(serveur: str, tmp_path: Path, mode: str, zone: str) -> None:
-    """La page se branche sur les données générées : résumé, tableau, frise, compteurs, seuil caché."""
-    export = json.loads(PAQUETS.read_text(encoding="utf-8"))
-    rang, bout = export["zones"].index(zone), (0 if mode == "nes_ici" else 1)
-    paquets = [p for p in export["paquets"] if p[bout] == rang]
+def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str, zone: str | None) -> None:
+    """Un seul filtre : résumé, tableau, nombre d'arcs et compteurs donnent les mêmes personnes.
+    La frise s'ouvre au dernier mois, toutes mortes : en remontant, c'est le début de la lecture."""
+    paquets = _affichage(mode, zone, seuil=10)
     total = sum(p[5] for p in paquets)
-    dom = _dom(f"{serveur}/web/index.html#mode={mode}&zone={zone}", tmp_path)
+    couples = {(p[0], p[1]) for p in paquets}
+    dom = _dom(f"{serveur}/web/index.html{adresse}", tmp_path)
     assert _texte(dom, "erreur").strip() == ""
     assert _nombre(total).replace(" ", "\u00a0") in _texte(dom, "resume")
     corps = re.search(r'id="tableau".*?<tbody>(.*?)</tbody>', dom, re.S)
-    assert corps and corps.group(1).count("<tr") > 10
-    assert re.search(r'id="bloc-seuil"[^>]*\bhidden\b', dom)  # le seuil ne sert qu'en vue d'ensemble
-    compteurs = _simple(_texte(dom, "compteurs"))
-    if mode == "nes_ici":
-        dernier = max(p[3] for p in paquets)
-        assert _simple(_texte(dom, "date")) == f"{MOIS[dernier % 12]} {dernier // 12}"
-        assert f"0 en vie, {_nombre(total)} mortes, 0 pas encore nées" in compteurs
+    assert corps and corps.group(1).count("<tr") == len(couples)  # exactement les flux affichés
+    dernier = max(p[3] for p in paquets)
+    assert _simple(_texte(dom, "date")) == f"{MOIS[dernier % 12]} {dernier // 12}"
+    assert f"0 en vie, {_nombre(total)} mortes, 0 pas encore nées" in _simple(_texte(dom, "compteurs"))
+    assert "Déjà mortes, à la date de la frise" in _simple(_texte(dom, "legende"))
+    if mode == "ensemble":
+        assert _simple(_texte(dom, "nombre-arcs")).startswith(f"{_nombre(len(couples))} arcs tracés")
+        assert not re.search(r'id="bloc-seuil"[^>]*\bhidden\b', dom)
     else:
-        premier = min(p[2] for p in paquets)
-        assert _simple(_texte(dom, "date")) == f"{MOIS[premier % 12]} {premier // 12}"
-        assert f"0 en vie, 0 mortes, {_nombre(total)} pas encore nées" in compteurs
-        assert "pas encore nées, à leur lieu de naissance" in _simple(_texte(dom, "legende"))
+        assert re.search(r'id="bloc-seuil"[^>]*\bhidden\b', dom)  # le seuil ne sert qu'en vue d'ensemble
