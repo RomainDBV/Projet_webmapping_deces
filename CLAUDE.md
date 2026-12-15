@@ -159,6 +159,7 @@ python -m pipeline.principal exporter       # Parquet + oppositions → web/data
 python scripts/telecharger_contours.py      # Etalab et Natural Earth → data/raw/contours/
 python -m pipeline.principal contours       # contours + data/ref → web/data/zones.geojson
 python scripts/servir.py                    # site en local : http://localhost:8000/
+python scripts/verifier_communes.py         # à la main, avant de changer de version de communes.json
 python -m pipeline.principal robustesse     # data/raw/ → data/interim/robustesse/<fichier>.csv (diagnostic)
 ```
 
@@ -284,6 +285,7 @@ Projet_webmapping_deces/
 ├── scripts/
 │   ├── telecharger_oppositions.py   # data.gouv.fr → data/interim/oppositions.csv
 │   ├── telecharger_contours.py      # Etalab et Natural Earth (pays) → data/raw/contours/, empreintes vérifiées
+│   ├── verifier_communes.py         # structure de communes.json, avant d'en changer la version
 │   └── servir.py                    # sert web/ en local, types MIME fixés
 ├── pipeline/
 │   ├── __init__.py
@@ -300,20 +302,20 @@ Projet_webmapping_deces/
 │   └── principal.py          # preparer : brut → Parquet ; exporter : Parquet + oppositions → JSON ; contours ; robustesse
 ├── tests/
 │   ├── fixtures/             # deces_synthetique.txt, attendus.csv, oppositions_synthetique.csv
-│   ├── test_communes.py      # communes.json : version 6.1.0 figée, structure, zones du fichier d'essai
-│   ├── test_lecture.py
+│   ├── test_regression.py    # seul test sur data/raw/deces-2026-m11.txt : les chiffres de contrôle, d'un bloc
+│   ├── test_lecture.py       # règles par brique, sur le fichier d'essai (docs/tests.md)
 │   ├── test_dates.py
-│   ├── test_lieux.py
-│   ├── test_pays.py          # table des pays : version 2026 figée, ISO3, zones sans ISO3
 │   ├── test_doublons.py
+│   ├── test_lieux.py
+│   ├── test_pays.py
 │   ├── test_oppositions.py
 │   ├── test_paquets.py
 │   ├── test_export.py
-│   ├── test_contours.py      # ancres, tables de data/ref, zones fabriquées ; vrais contours si téléchargés
-│   ├── test_principal.py     # chaîne sur le fichier d'essai (attendus.csv), Parquet, preparer, exporter, contours
-│   ├── test_robustesse.py    # diagnostic sur le fichier d'essai et ses variantes (CRLF, accents, lignes abîmées, lieu vide)
-│   ├── test_integration.py   # sur data/raw/deces-2026-m11.txt (chaîne et robustesse), sauté si le fichier est absent
-│   ├── test_web.py           # pied de page, Leaflet embarqué ; flux.js, la page, la frise, le seuil, les étiquettes et le tri dans Edge ou Chrome sans fenêtre
+│   ├── test_principal.py     # la chaîne : attendus.csv, oppositions à l'export, refus, aucun nom dans les sorties
+│   ├── test_robustesse.py
+│   ├── test_contours.py      # sur des zones fabriquées
+│   ├── test_referentiels.py  # empreintes des fichiers tiers
+│   ├── test_web.py           # page statique ; flux.js et la page dans Edge ou Chrome sans fenêtre
 │   └── web/test_flux.html    # tests de web/js/flux.js, lancés par test_web.py
 └── web/                      # seul dossier déployé sur alwaysdata
     ├── index.html            # panneau, carte, frise, pied de page des sources
@@ -328,9 +330,9 @@ Projet_webmapping_deces/
 
 ## Tests
 
-- Fichier d'essai : `tests/fixtures/deces_synthetique.txt`, 29 lignes fabriquées (aucune personne réelle). `tests/fixtures/attendus.csv` donne pour chaque ligne les dates, qualités, zones, règle de lieu, exclusion et doublon attendus : chaque brique doit retrouver exactement ces valeurs.
-- Paquets sur le fichier d'essai (25 personnes après retrait du doublon et des 3 exclusions) : maille (1, 1) → 25 paquets ; maille (60, 12) → 23 paquets, dont un de poids 3 (lignes 27 à 29).
-- Oppositions : avec `oppositions_synthetique.csv`, la ligne 2 est exclue avec le motif `opposition` ; il reste 24 personnes.
+- Fichier d'essai : `tests/fixtures/deces_synthetique.txt`, 35 lignes fabriquées (aucune personne réelle). `tests/fixtures/attendus.csv` donne pour chaque ligne les dates, qualités, zones, règle de lieu, exclusion et doublon attendus, et sa colonne `cas` dit pourquoi elle est piégeuse : chaque brique doit retrouver exactement ces valeurs. Les lignes 30 à 35 couvrent `NON_RENSEIGNE`, `INCONNU`, 20990, 98405, 99141 et un code 99 mal formé.
+- Paquets sur le fichier d'essai (31 personnes après retrait du doublon et des 3 exclusions) : maille (1, 1) → 31 paquets ; maille (60, 12) → 29 paquets, dont un de poids 3 (lignes 27 à 29).
+- Oppositions : avec `oppositions_synthetique.csv`, la ligne 2 est exclue avec le motif `opposition` ; il reste 30 personnes.
 - Invariant, à chaque maille et dans chaque mode : somme des poids = nombre de personnes retenues.
 
 ### Chiffres de contrôle sur `data/raw/deces-2026-m11.txt`, avant oppositions
@@ -353,7 +355,7 @@ Pour la première session, dans l'ordre, en s'arrêtant après chaque étape pou
 1. Créer l'arborescence, un environnement virtuel, `pyproject.toml` (pandas 3 et pyarrow ; pytest dans le groupe `dev`), le `.gitignore`, le `.gitattributes` et un dépôt git local.
 2. Télécharger `communes.json` du paquet npm `@etalab/decoupage-administratif`, version 6.1.0, dans `data/ref/` : archive https://registry.npmjs.org/@etalab/decoupage-administratif/-/decoupage-administratif-6.1.0.tgz, fichier `package/data/communes.json`.
 3. Écrire `lecture.py` et ses tests, puis `dates.py`, `lieux.py`, `doublons.py`, `oppositions.py`, `paquets.py` et `export.py` : chaque fois, le test d'abord, sur le fichier d'essai.
-4. Écrire `test_integration.py` et vérifier les chiffres de contrôle sur le vrai fichier.
+4. Écrire le test de régression (aujourd'hui `test_regression.py`) et vérifier les chiffres de contrôle sur le vrai fichier.
 5. Ensuite seulement : exporter le JSON du mois pour le site.
 6. Table des pays INSEE vers ISO3, à partir de `v_pays_territoire_2026.csv` (colonne `CODEISO3`), avec ses tests.
 7. Contours et ancres des zones : `pipeline/contours.py`, ses tables de secours et d'ancres manuelles, ses tests.
@@ -376,7 +378,7 @@ Plus tard : « restés sur place » et « solde par zone », puis la base compl�
 - Python 3.11 ou plus. Petites fonctions pures, une brique par module, annotations de type.
 - Dépendances : pandas 3 (`pandas>=3,<4` ; les colonnes de texte y sont par défaut de type `str`, pas `object`), pyarrow et shapely 2 ; pytest est dans le groupe `dev`. Installation : `python -m pip install -e ".[dev]"` dans `.venv/`.
 - Aucun nom ni empreinte de nom dans les sorties (Parquet, JSON, journaux). Le numéro d'acte reste dans le Parquet local, jamais dans le JSON.
-- Seul `test_integration.py` lit le vrai fichier INSEE. Les tests sur les vrais contours sont sautés si `data/raw/contours/` est vide ; ceux du site, si ni Edge ni Chrome n'est trouvé (variable `NAVIGATEUR` pour en désigner un) ou si `web/data/` n'est pas généré.
+- Seul `test_regression.py` lit le vrai fichier INSEE ; il est sauté si ce fichier ou `data/raw/contours/` manquent. Tests : une régression, des règles sur le fichier d'essai (un cas par piège), les empreintes des fichiers tiers (`docs/tests.md`) ; ceux du site, si ni Edge ni Chrome n'est trouvé (variable `NAVIGATEUR` pour en désigner un) ou si `web/data/` n'est pas généré.
 - JavaScript : modules ES sans outil de construction ; les calculs vont dans `flux.js` (fonctions pures, sans Leaflet ni DOM), testés par `tests/web/test_flux.html` ; `carte.js` et `animation.js` ne font que dessiner et relier les commandes.
 - Ne jamais modifier `tests/fixtures/attendus.csv` pour faire passer un test : signaler l'écart à Romain.
 - Sous Windows, le `grep` de Git Bash retire les `\r` : vérifier les fins de ligne avec Python, pas avec `grep`.

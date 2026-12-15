@@ -40,9 +40,10 @@ renseignés, zones sans ancre, doublons, exclusions), sans nom ni contenu de lig
 La base complète partira des fichiers bruts, pas du Parquet agrégé de data.gouv.fr.
 
 Les fichiers INSEE bruts vont dans `data/raw/` (non suivis par git).
-`tests/test_integration.py` vérifie les chiffres de contrôle sur
-`data/raw/deces-2026-m11.txt` ; il est sauté si ce fichier est absent. Les tests
-sur les vrais contours sont sautés si `data/raw/contours/` est vide.
+`tests/test_regression.py` vérifie les chiffres de contrôle sur
+`data/raw/deces-2026-m11.txt` ; il est sauté si ce fichier ou les sources des
+contours (`data/raw/contours/`) sont absents. Les autres tests portent sur le
+fichier d'essai (`docs/tests.md`).
 
 Les fichiers de `web/data/` sont générés : les régénérer avant de déployer.
 Le site est le dossier `web/` seul, statique, avec Leaflet embarqué dans `web/lib/`.

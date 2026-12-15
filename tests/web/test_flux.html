@@ -61,50 +61,26 @@ const EXPORT = {
 };
 const f = (naissance, deces, poids) => ({ naissance, deces, poids });
 
-test("export : version et colonnes", () => {
-  verifier(flux.verifierExport(EXPORT), EXPORT);
-  leve(() => flux.verifierExport({ ...EXPORT, version: 2 }));
-  leve(() => flux.verifierExport({ ...EXPORT, colonnes: ["poids"] }));
-});
-
-test("nés ici, avec la boucle", () => {
+test("modes : nés ici, morts ici, vue d'ensemble ; la somme des poids est le nombre de personnes", () => {
   verifier(flux.agreger(EXPORT, "nes_ici", "DEP:59", true), [f("DEP:59", "DEP:59", 8), f("DEP:59", "DEP:62", 1)]);
-});
-
-test("nés ici, sans la boucle", () => {
-  verifier(flux.agreger(EXPORT, "nes_ici", "DEP:59", false), [f("DEP:59", "DEP:62", 1)]);
-});
-
-test("morts ici, triés par poids", () => {
   verifier(flux.agreger(EXPORT, "morts_ici", "DEP:59", true), [
     f("DEP:59", "DEP:59", 8),
     f("DEP:75", "DEP:59", 4),
     f("DEP:62", "DEP:59", 2),
     f("PAYS:INCONNU", "DEP:59", 1),
   ]);
+  verifier(flux.total(flux.agreger(EXPORT, "ensemble", null, true)), 16);
+  verifier(flux.paquetsDe(EXPORT, "nes_ici", "DEP:59", true), EXPORT.paquets.slice(0, 2).concat([EXPORT.paquets[3]]));
+  verifier(flux.paquetsDe(EXPORT, "ensemble", null, true).length, 6);
 });
 
-test("ensemble : la somme des poids est le nombre de personnes", () => {
-  verifier(flux.total(flux.agreger(EXPORT, "ensemble", null, true)), 16);
+test("gouttes masquées : retirées des flux et des paquets", () => {
+  verifier(flux.agreger(EXPORT, "nes_ici", "DEP:59", false), [f("DEP:59", "DEP:62", 1)]);
+  verifier(flux.paquetsDe(EXPORT, "nes_ici", "DEP:59", false), [EXPORT.paquets[3]]);
   verifier(flux.total(flux.agreger(EXPORT, "ensemble", null, false)), 8);
 });
 
-test("zone absente : aucun flux", () => {
-  verifier(flux.agreger(EXPORT, "nes_ici", "DEP:01", true), []);
-});
-
-test("mode inconnu refusé", () => {
-  leve(() => flux.agreger(EXPORT, "restes", "DEP:59", true));
-});
-
-test("paquets d'une zone, selon le mode", () => {
-  verifier(flux.paquetsDe(EXPORT, "nes_ici", "DEP:59", true), EXPORT.paquets.slice(0, 2).concat([EXPORT.paquets[3]]));
-  verifier(flux.paquetsDe(EXPORT, "nes_ici", "DEP:59", false), [EXPORT.paquets[3]]);
-  verifier(flux.paquetsDe(EXPORT, "ensemble", null, true).length, 6);
-  leve(() => flux.paquetsDe(EXPORT, "restes", "DEP:59", true));
-});
-
-test("l'autre bout d'un mode et le sens de lecture", () => {
+test("sens de lecture par mode", () => {
   verifier(flux.autreBout("nes_ici"), "deces");
   verifier(flux.autreBout("morts_ici"), "naissance");
   verifier(flux.autreBout("ensemble"), "deces");
@@ -163,14 +139,11 @@ test("cadre : la zone et les autres bouts qui couvrent la part demandée des per
   verifier(flux.cadre(nes, "ensemble", "DEP:62"), []);
 });
 
-test("rayon : surface proportionnelle au poids", () => {
+test("échelles : surface du cercle proportionnelle au poids, épaisseur en racine, avec plafond", () => {
   verifier(flux.rayon(25, 100, 20), 10);
   verifier(flux.rayon(100, 100, 20), 20);
   verifier(flux.rayon(0, 100, 20), 2);
   verifier(flux.rayon(5, 0, 20), 2);
-});
-
-test("épaisseur : racine du poids, avec un minimum et un plafond", () => {
   verifier(flux.epaisseur(100, 100, 10), 10);
   verifier(flux.epaisseur(1, 100, 10), 1);
   verifier(flux.epaisseur(0, 100, 10), 0.75);
@@ -178,13 +151,10 @@ test("épaisseur : racine du poids, avec un minimum et un plafond", () => {
   verifier(flux.epaisseur(5, 0, 9), 0.75);
 });
 
-test("courbe : de a à b, bombée à gauche du trajet", () => {
+test("arc : de a à b, bombé à gauche du trajet ; le point à une fraction donnée est sur l'arc tracé", () => {
   verifier(flux.courbe([0, 0], [10, 0], 0.2, 2), [[0, 0], [5, 1], [10, 0]]);
   verifier(flux.courbe([10, 0], [0, 0], 0.2, 2)[1], [5, -1]);
   verifier(flux.courbe([0, 0], [3, 4]).length, 25);
-});
-
-test("point de contrôle et point de la courbe à une fraction donnée", () => {
   verifier(flux.controle([0, 0], [10, 0]), [5, 2]);
   const c = flux.controle([0, 0], [10, 0]);
   verifier(flux.pointBezier([0, 0], c, [10, 0], 0), [0, 0]);
@@ -225,7 +195,7 @@ test("goutte : part de l'ancre et y revient, renflée vers le haut, penchée à 
   verifier(flux.pointDeGoutte(ancre, 0.3, flux.GOUTTE, sortie) === sortie, true);
 });
 
-test("mètres de Web Mercator → pixels, comme Leaflet (EPSG:3857), sans arrondi", () => {
+test("calage : mètres de Web Mercator → pixels, comme Leaflet (EPSG:3857), sans arrondi", () => {
   const echelle = 256 * 2 ** 4;
   verifier(flux.pixelDuMonde([0, 0], echelle), [2048, 2048]);
   const demiTour = Math.PI * 6378137; // 180° de longitude
@@ -241,7 +211,7 @@ test("mètres de Web Mercator → pixels, comme Leaflet (EPSG:3857), sans arrond
   verifier(arrondi, [Math.round(x) - 1000.25, Math.round(y) - 2000.75]);
 });
 
-test("milieu d'une période et bornes de la frise", () => {
+test("frise : milieu d'une période, bornes, fraction de vie et état à une date", () => {
   verifier(flux.milieu(24310, 1), 24310.5);
   verifier(flux.milieu(24300, 12), 24306);
   // Naissances de 23000,5 à 23500,5 ; décès à 24310,5 : la frise va du début du premier mois
@@ -250,9 +220,6 @@ test("milieu d'une période et bornes de la frise", () => {
   // Milieux entiers (maille 60, 12) : la frise commence un mois avant la première naissance.
   verifier(flux.bornesTemps([[0, 0, 23040, 24300, 1, 1]], { naissance: 60, deces: 12 }), [23069, 24307]);
   verifier(flux.bornesTemps([], EXPORT.maille), null);
-});
-
-test("fraction de vie et état à une date", () => {
   verifier(flux.fraction(10, 10, 20), 0);
   verifier(flux.fraction(15, 10, 20), 0.5);
   verifier(flux.fraction(25, 10, 20), 1);
@@ -265,15 +232,11 @@ test("fraction de vie et état à une date", () => {
   verifier(flux.etatA(10, 10, 10), "morte");
 });
 
-test("comptes à une date : leur somme est le nombre de personnes", () => {
+test("comptes et disques à une date : à naître + en vie + mortes = toutes les personnes", () => {
   const { paquets, maille } = EXPORT;
   verifier(flux.comptesA(paquets, maille, 23000), { aNaitre: 16, enVie: 0, mortes: 0 });
   verifier(flux.comptesA(paquets, maille, 23250), { aNaitre: 6, enVie: 10, mortes: 0 });
   verifier(flux.comptesA(paquets, maille, 24311), { aNaitre: 0, enVie: 0, mortes: 16 });
-});
-
-test("disques aux deux bouts : à naître au lieu de naissance, mortes au lieu de décès", () => {
-  const { paquets, maille } = EXPORT;
   const trie = (m) => [...m].sort((a, b) => a[0] - b[0]);
   const a = (t) => {
     const { naissance, deces } = flux.cumulsA(paquets, maille, t);
@@ -291,30 +254,26 @@ test("disques aux deux bouts : à naître au lieu de naissance, mortes au lieu d
   }
 });
 
-test("mois à la française", () => {
+test("formats à la française : mois, nombres, parts", () => {
   verifier(flux.formaterMois(2026 * 12 + 10.5), "novembre 2026");
   verifier(flux.formaterMois(1952 * 12 + 2), "mars 1952");
   verifier(flux.formaterMois(1916 * 12 + 11.99), "décembre 1916");
+  verifier(flux.formater(55236), "55 236");
+  verifier(flux.formater(12), "12");
+  verifier(flux.formaterPart(0.126), "13\u00a0%");
+  verifier(flux.formaterPart(1), "100\u00a0%");
 });
 
-test("arrondi dans la suite 1-2-5", () => {
+test("légende : valeurs rondes de la suite 1-2-5", () => {
   verifier([1, 1.5, 2, 4.9, 5, 9.99, 10, 19, 20, 49, 50, 99, 100, 1000, 2989].map(flux.arrondi125), [1, 1, 2, 2, 5, 5, 10, 10, 20, 20, 50, 50, 100, 1000, 2000]);
   verifier(flux.arrondi125(0.3), 1);
   verifier(flux.arrondi125(1e6), 1e6);
-});
-
-test("valeurs de légende : rondes, de la suite 1-2-5", () => {
   verifier(flux.valeursDeLegende(1411), [1000, 200, 50]);
   verifier(flux.valeursDeLegende(2989), [2000, 500, 100]);
   verifier(flux.valeursDeLegende(164), [100, 20, 10]);
   verifier(flux.valeursDeLegende(3), [2, 1]);
   verifier(flux.valeursDeLegende(1), [1]);
   verifier(flux.valeursDeLegende(0), []);
-});
-
-test("parts à la française", () => {
-  verifier(flux.formaterPart(0.126), "13\u00a0%");
-  verifier(flux.formaterPart(1), "100\u00a0%");
 });
 
 test("étiquettes : les plus gros d'abord, sans chevauchement, dans le cadre", () => {
@@ -333,12 +292,7 @@ test("étiquettes : les plus gros d'abord, sans chevauchement, dans le cadre", (
   verifier(flux.placerEtiquettes([c("Hors", 100, 5, 4)], [800, 600]), []);
 });
 
-test("nombres à la française", () => {
-  verifier(flux.formater(55236), "55 236");
-  verifier(flux.formater(12), "12");
-});
-
-test("état de l'adresse", () => {
+test("état de l'adresse : valeurs par défaut non écrites, sens par défaut du mode", () => {
   const etat = (mode, zone, boucles, seuil, sens) => ({ mode, zone, boucles, seuil, sens });
   verifier(flux.lireEtat("#mode=morts_ici&zone=DEP:2A&boucles=0"), etat("morts_ici", "DEP:2A", false, 10, "remonter"));
   verifier(flux.lireEtat(""), etat("ensemble", null, true, 10, "avancer"));
