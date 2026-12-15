@@ -1,6 +1,6 @@
 """Lieux : code INSEE (et libellé de la commune) → zone, avec la règle appliquée.
 
-Règles, dans l'ordre (voir CLAUDE.md) :
+Règles, dans l'ordre (voir docs/decisions.md) :
 1. table des cas spéciaux : (code, libellé exact), puis (code, « * »), puis
    (motif, « * ») du plus précis au plus large ; un motif finit par des X
    (985XX : tout code qui commence par 985) ;

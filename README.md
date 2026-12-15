@@ -64,4 +64,5 @@ Les contours des départements viennent des « Contours administratifs » d'Etal
 Les pays viennent de Natural Earth (domaine public), la Crimée étant rattachée à
 l'Ukraine. L'ancre de chaque zone est le centroïde de son plus grand polygone, ou
 une ancre manuelle (`data/ref/ancres_manuelles.csv`).
-Règles et décisions du projet : voir `CLAUDE.md`.
+Règles et décisions du projet : l'essentiel dans `CLAUDE.md`, le détail dans `docs/decisions.md` ;
+le fichier INSEE et sa robustesse dans `docs/robustesse.md`.
