@@ -3,6 +3,7 @@
     python -m pipeline.principal preparer   # brut → data/interim/personnes-2026-m11.parquet
     python -m pipeline.principal exporter   # Parquet + oppositions → web/data/paquets-2026-m11.json
     python -m pipeline.principal contours   # data/raw/contours/ + data/ref → web/data/zones.geojson
+    python -m pipeline.principal robustesse # data/raw/ → data/interim/robustesse/, un rapport CSV par fichier
 
 La table des personnes garde toutes les lignes lues, sans nom ni empreinte, avec
 dates, qualités, zones, règles, doublon et motif d'exclusion lié aux dates. Elle
@@ -14,16 +15,16 @@ de relire le brut. Une personne a au plus un motif ; l'opposition passe en premi
 from __future__ import annotations
 
 import argparse
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 import pandas as pd
 
 from pipeline.contours import SOURCES, Entite, charger_entites, ecrire_zones, verifier_source
 from pipeline.dates import lire_date, motif_exclusion_dates
-from pipeline.doublons import marquer_doublons
+from pipeline.doublons import Doublons
 from pipeline.export import Export, ecrire
-from pipeline.lecture import Enregistrement, lire_fichier
+from pipeline.lecture import Enregistrement, Format, lire_fichier
 from pipeline.lieux import Lieu, Referentiel, charger_referentiel, lieu_de_deces, lieu_de_naissance
 from pipeline.oppositions import MOTIF as MOTIF_OPPOSITION
 from pipeline.oppositions import Cle, cle_opposition, lire_oppositions
@@ -42,6 +43,8 @@ SECOURS = RACINE / "data" / "ref" / "secours_natural_earth.csv"
 ANCRES = RACINE / "data" / "ref" / "ancres_manuelles.csv"
 CONTOURS = RACINE / "data" / "raw" / "contours"
 ZONES = RACINE / "web" / "data" / "zones.geojson"
+BRUTS = RACINE / "data" / "raw"
+RAPPORTS = RACINE / "data" / "interim" / "robustesse"
 
 COLONNES_TABLE = (
     "ligne",
@@ -67,14 +70,12 @@ DOUBLON = "doublon"
 # --- Table des personnes ------------------------------------------------------------
 
 
-def construire_table(enregistrements: Iterable[Enregistrement], referentiel: Referentiel) -> pd.DataFrame:
-    """Une ligne par enregistrement, avant oppositions."""
-    enregistrements = list(enregistrements)
-    doublons = marquer_doublons(e.empreinte for e in enregistrements)
+def lignes_de_table(enregistrements: Iterable[Enregistrement], referentiel: Referentiel) -> Iterator[tuple]:
+    """Au fil de la lecture, une ligne de la table (dans l'ordre de COLONNES_TABLE) par enregistrement."""
+    doublons = Doublons()
     naissances: dict[tuple[str, str], Lieu] = {}
     deces: dict[str, Lieu] = {}
-    lignes = []
-    for e, doublon in zip(enregistrements, doublons):
+    for e in enregistrements:
         naissance = lire_date(e.date_naissance)
         mort = lire_date(e.date_deces)
         cle_naissance = (e.code_lieu_naissance, e.commune_naissance)
@@ -83,27 +84,29 @@ def construire_table(enregistrements: Iterable[Enregistrement], referentiel: Ref
         if e.code_lieu_deces not in deces:
             deces[e.code_lieu_deces] = lieu_de_deces(e.code_lieu_deces, referentiel)
         lieu_n, lieu_d = naissances[cle_naissance], deces[e.code_lieu_deces]
-        lignes.append(
-            (
-                e.ligne,
-                e.sexe,
-                naissance.valeur,
-                naissance.qualite,
-                mort.valeur,
-                mort.qualite,
-                e.code_lieu_naissance,
-                lieu_n.zone,
-                lieu_n.regle,
-                e.code_lieu_deces,
-                lieu_d.zone,
-                lieu_d.regle,
-                doublon,
-                motif_exclusion_dates(naissance, mort),
-                e.date_deces,
-                e.numero_acte,
-            )
+        yield (
+            e.ligne,
+            e.sexe,
+            naissance.valeur,
+            naissance.qualite,
+            mort.valeur,
+            mort.qualite,
+            e.code_lieu_naissance,
+            lieu_n.zone,
+            lieu_n.regle,
+            e.code_lieu_deces,
+            lieu_d.zone,
+            lieu_d.regle,
+            doublons.deja_vue(e.empreinte),
+            motif_exclusion_dates(naissance, mort),
+            e.date_deces,
+            e.numero_acte,
         )
-    table = pd.DataFrame.from_records(lignes, columns=COLONNES_TABLE)
+
+
+def construire_table(enregistrements: Iterable[Enregistrement], referentiel: Referentiel) -> pd.DataFrame:
+    """Une ligne par enregistrement, avant oppositions."""
+    table = pd.DataFrame.from_records(list(lignes_de_table(enregistrements, referentiel)), columns=COLONNES_TABLE)
     return table.astype({"ligne": "int64", "sexe": "int64", "doublon": "bool", "exclusion": "str"})
 
 
@@ -174,10 +177,11 @@ def preparer(
     chemin_personnes: Path | str,
     chemin_communes: Path | str = COMMUNES,
     chemin_cas_speciaux: Path | str = CAS_SPECIAUX,
+    format_: Format | None = None,
 ) -> pd.DataFrame:
-    """Lit le brut et écrit la table des personnes, avant oppositions."""
+    """Lit le brut et écrit la table des personnes, avant oppositions ; fins CRLF et encodages comptés dans format_."""
     referentiel = charger_referentiel(chemin_communes, chemin_cas_speciaux)
-    table = construire_table(lire_fichier(chemin_brut), referentiel)
+    table = construire_table(lire_fichier(chemin_brut, format_), referentiel)
     ecrire_personnes(table, chemin_personnes)
     return table
 
@@ -219,6 +223,32 @@ def contours(
     return entites
 
 
+def robustesse(dossier: Path, dossier_rapports: Path, chemin_zones: Path, chemin_oppositions: Path) -> None:
+    """Diagnostic de chaque fichier brut ; zones et oppositions servent si elles sont là."""
+    from pipeline import robustesse as diagnostic  # importe ce module : import tardif
+
+    contexte = diagnostic.Contexte(
+        referentiel=charger_referentiel(COMMUNES, CAS_SPECIAUX),
+        zones_ancrees=diagnostic.lire_zones_ancrees(chemin_zones) if chemin_zones.exists() else None,
+        oppositions=lire_oppositions(chemin_oppositions) if chemin_oppositions.exists() else None,
+    )
+    for nom, lignes in diagnostic.robustesse(dossier, dossier_rapports, contexte).items():
+        valeurs = {(ligne.section, ligne.cle): ligne.valeur for ligne in lignes}
+        if ("fichier", "erreur") in valeurs:
+            print(f"{nom} : erreur {valeurs[('fichier', 'erreur')]}")
+            continue
+        sans_ancre = sum(ligne.valeur for ligne in lignes if ligne.section.endswith("_sans_ancre"))
+        print(
+            f"{nom} : lecture {valeurs[('lecture', 'verdict')]}, "
+            f"{valeurs[('format', 'lignes')]} lignes (CRLF {valeurs[('format', 'lignes_crlf')]}, "
+            f"UTF-8 {valeurs[('format', 'lignes_utf8')]}, Latin-1 {valeurs[('format', 'lignes_latin1')]}), "
+            f"{valeurs[('format', 'lignes_diagnostiquees')]} diagnostiquées, {valeurs[('comptes', 'retenues')]} retenues, "
+            f"{valeurs[('regle_naissance', 'inconnu')]} naissances et {valeurs[('regle_deces', 'inconnu')]} décès en lieu inconnu, "
+            f"{valeurs[('regle_deces', 'non_renseigne')]} décès en lieu non renseigné, {sans_ancre} bouts sans ancre"
+        )
+    print(f"Rapports : {dossier_rapports}")
+
+
 def main(arguments: list[str] | None = None) -> None:
     analyseur = argparse.ArgumentParser(prog="python -m pipeline.principal", description=__doc__.splitlines()[0])
     commandes = analyseur.add_subparsers(dest="commande", required=True)
@@ -237,10 +267,22 @@ def main(arguments: list[str] | None = None) -> None:
     commande_contours.add_argument("--sources", type=Path, default=CONTOURS)
     commande_contours.add_argument("--sortie", type=Path, default=ZONES)
 
+    commande_robustesse = commandes.add_parser("robustesse", help="chaîne sur chaque fichier brut → un rapport CSV par fichier")
+    commande_robustesse.add_argument("--dossier", type=Path, default=BRUTS)
+    commande_robustesse.add_argument("--rapports", type=Path, default=RAPPORTS)
+    commande_robustesse.add_argument("--zones", type=Path, default=ZONES)
+    commande_robustesse.add_argument("--oppositions", type=Path, default=OPPOSITIONS)
+
     args = analyseur.parse_args(arguments)
-    if args.commande == "preparer":
-        table = preparer(args.brut, args.personnes)
-        print(f"{len(table)} lignes lues, comptes avant oppositions {comptes(table)}")
+    if args.commande == "robustesse":
+        robustesse(args.dossier, args.rapports, args.zones, args.oppositions)
+    elif args.commande == "preparer":
+        format_ = Format()
+        table = preparer(args.brut, args.personnes, format_=format_)
+        print(
+            f"{len(table)} lignes lues (CRLF {format_.crlf}, UTF-8 {format_.utf8}, Latin-1 {format_.latin1}), "
+            f"comptes avant oppositions {comptes(table)}"
+        )
         print(f"Table des personnes : {args.personnes}")
     elif args.commande == "contours":
         entites = contours(args.sources, args.sortie)

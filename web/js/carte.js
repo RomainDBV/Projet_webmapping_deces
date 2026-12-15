@@ -41,7 +41,7 @@ const TOLERANCE = 5; // px ajoutés autour des tracés pour le survol et le clic
 const PART_CADREE = 0.95; // part des personnes dont l'autre bout entre dans le cadre
 const ZOOM_CADRE_MAX = 7;
 const CONTOUR_CADRE_MAX = 15; // degrés : un contour plus large ou plus haut (Algérie…) n'est pas cadré, son ancre l'est
-const NOMS_A_PART = { INCONNU: "Lieu inconnu", "PAYS:INCONNU": "Pays inconnu" };
+const NOMS_A_PART = { INCONNU: "Lieu inconnu", NON_RENSEIGNE: "Lieu non renseigné", "PAYS:INCONNU": "Pays inconnu" };
 const MOTIFS = {
   doublon: "doublons",
   opposition: "décès en opposition",
@@ -330,7 +330,7 @@ function ecrireResume(dessin) {
   if (dessin) {
     const nonDessinees = total(dessin.flux) - total(dessin.dessinables);
     if (nonDessinees > 0) {
-      morceaux.push(element("p", "", chiffre(nonDessinees), nonDessinees > 1 ? " personnes dont l'autre lieu est inconnu ne sont pas dessinées." : " personne dont l'autre lieu est inconnu n'est pas dessinée."));
+      morceaux.push(element("p", "", chiffre(nonDessinees), nonDessinees > 1 ? " personnes dont l'autre lieu est inconnu ou non renseigné ne sont pas dessinées." : " personne dont l'autre lieu est inconnu ou non renseigné n'est pas dessinée."));
     }
   }
   const aPart = Object.entries(donnees.comptes).map(([motif, n]) => `${formater(n)} ${MOTIFS[motif] ?? motif}`);

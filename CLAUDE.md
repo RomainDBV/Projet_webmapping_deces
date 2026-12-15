@@ -22,10 +22,12 @@ Ne pas les changer sans demander à Romain.
 - Contours des départements : IGN Admin Express (data.gouv.fr, licence ODbL).
 - Ancres des zones : la capitale pour un pays (Natural Earth, populated places au 1:50m) ; `polylabel` de shapely plutôt que le centroïde pour les zones françaises et les pays sans capitale ; les ancres manuelles passent avant les deux.
 - Lecture du temps : « nées ici » et la vue d'ensemble se lisent en avançant, « mortes ici » en remontant ; le sens peut être inversé.
+- La base complète partira des fichiers bruts de l'INSEE (annuels et mensuels), pas du Parquet agrégé de data.gouv.fr (`deces.parquet`), qui a été retouché.
+- Un lieu de décès vide forme la zone `NON_RENSEIGNE`, distincte d'`INCONNU` : comptée, jamais dessinée.
 
 ## Le fichier INSEE
 
-Une ligne par décès, en largeur fixe. Les lignes réelles font 198 caractères (176 utiles + 22 espaces), en ASCII, avec des fins de ligne LF. Accepter toute ligne de 176 à 198 caractères.
+Une ligne par décès, en largeur fixe. Les lignes réelles font 198 caractères (176 utiles + 22 espaces). Accepter toute ligne de 176 à 198 caractères. Le fichier de novembre 2026 est en ASCII avec des fins de ligne LF ; les fichiers annuels 2015 à 2020 sont en CRLF, et quelques lignes des fichiers annuels sont en UTF-8 ou en Latin-1 (voir plus bas).
 
 | Champ | Positions | Tranche Python |
 |---|---|---|
@@ -39,7 +41,13 @@ Une ligne par décès, en largeur fixe. Les lignes réelles font 198 caractères
 | code_lieu_deces | 163-167 | `[162:167]` |
 | numero_acte | 168-176 | `[167:176]` |
 
-Lecture stricte : une ligne hors de 176 à 198 caractères, ou dont le sexe n'est ni 1 ni 2, arrête la lecture avec son numéro de ligne, sans jamais citer son contenu ; un fichier en CRLF est refusé. Le sexe est converti en entier dès la lecture.
+Lecture (`pipeline/lecture.py`) :
+
+- Fins de ligne LF ou CRLF, le CR étant retiré.
+- Chaque ligne est décodée en ASCII, sinon en UTF-8, sinon en Latin-1 ; sa longueur se compte en caractères, une fois décodée.
+- Les lignes en CRLF, en UTF-8 et en Latin-1 sont comptées : `preparer` les affiche, `robustesse` les rapporte.
+- Une ligne hors de 176 à 198 caractères, ou dont le sexe n'est ni 1 ni 2, arrête la lecture avec son numéro de ligne, sans jamais citer son contenu.
+- Le sexe est converti en entier dès la lecture.
 
 Pièges vérifiés sur `deces-2026-m11.txt` :
 
@@ -48,22 +56,42 @@ Pièges vérifiés sur `deces-2026-m11.txt` :
 - Le libellé du pays peut être vide alors que le code 99XXX est bon.
 - Un fichier mensuel suit la date d'enregistrement : il contient aussi des décès plus anciens, et une même personne peut y figurer deux fois.
 
+Constats sur les fichiers annuels `deces-2015.txt` à `deces-2025.txt` de `data/raw/` (603 319 à 683 870 lignes ; commande `robustesse`, 15 décembre 2026) :
+
+- 70 lignes ont des octets non ASCII : 62 en UTF-8, 8 en Latin-1 (2015 et 2016). Ces octets sont toujours dans `commune_naissance` (37) ou `numero_acte` (33), jamais dans le nom. Une fois décodées, toutes les lignes font 198 caractères, avec un sexe valide : la lecture accepte les douze fichiers.
+- Chaque code 982XX à 984XX n'y a qu'un libellé ; des libellés plus anciens (« DAHOMEY », « HAUTE VOLTA »…) existent ailleurs, d'où les lignes `(code, *)` de `cas_speciaux.csv`.
+- 300 décès sans lieu (`NON_RENSEIGNE`), dont 285 en 2015 ; 668 doublons, de 17 à 149 par fichier.
+- Restent sans ancre, pour Romain : 16 naissances et 6 décès dans des zones sans ancre. Ce sont d'anciens codes absents du COG 2026 : 99146 (Arménie), 99210 (Turkestan russe), 99211 (Kamtchatka), 99218 (Mandchourie), 99221, 99228 (États malais), 99504 (Hawaï). S'y ajoutent 99505 (territoires des États-Unis en Océanie, sans ISO3) et 99901 (eaux internationales).
+- Restent en `INCONNU` : 3 naissances (20990 « DEPARTEMENT 20 » ou « COMMUNE FICTIVE » : la Corse d'avant 1976, ni 2A ni 2B ; un code vide) et 1 décès (code « -   - »).
+- `deces.parquet` (data.gouv.fr, 29 519 963 lignes, fichiers 1970 à 2026-m11) n'est plus lu :
+  - son pays de naissance vide devient « FRANCE OU ANCIENS TERRITOIRES FRANCAIS » ;
+  - certains de ses libellés contiennent U+FFFD ;
+  - il compte une ligne de plus que le brut pour 2020, 2021 et 2025.
+
 ## Règles
 
 ### Zones
 
-Identifiants : `DEP:69`, `DEP:2A`, `DEP:974` (départements et DROM 971, 972, 973, 974 et 976), `COM:987` (collectivités 975, 977, 978, 984, 986, 987, 988, 989 ; 985 n'en est pas une), `PAYS:99352` (code pays INSEE), `PAYS:INCONNU`, `INCONNU`.
+Identifiants : `DEP:69`, `DEP:2A`, `DEP:974` (départements et DROM 971, 972, 973, 974 et 976), `COM:987` (collectivités 975, 977, 978, 984, 986, 987, 988, 989 ; 985 n'en est pas une), `PAYS:99352` (code pays INSEE), `PAYS:INCONNU`, `INCONNU`, `NON_RENSEIGNE` (lieu de décès vide).
 
 ### Lieux, dans cet ordre
 
 1. `data/ref/cas_speciaux.csv` : d'abord la clé (code, libellé exact de la commune), puis (code, `*`), puis les motifs (code terminé par des X, libellé `*`), du plus précis au plus large. Le motif `985XX` donne `DEP:976` quand aucune ligne exacte ne s'applique : « EX-TONKIN », « PONDICHERY »… restent des pays.
-2. Code commençant par 99 → `PAYS:<code>`.
+2. Code commençant par 99 → `PAYS:<code>` s'il fait 5 chiffres, `PAYS:INCONNU` sinon (« 99 », « 999 »…).
 3. Code présent dans `data/ref/communes.json` → zone de son champ `departement` : `COM:` pour les collectivités (975, 977, 978, 984, 986, 987, 988, 989), `DEP:` sinon.
 4. Code présent dans le champ `anciensCodes` d'une commune → zone de cette commune.
 5. Préfixe (2 caractères, ou 3 pour 97 et 98) qui est un département ou une collectivité existants → cette zone.
 6. Sinon → `INCONNU`, compté mais jamais dessiné.
 
-Chaque personne garde la règle appliquée : `cas_special`, `pays`, `code_actuel`, `ancien_code`, `prefixe` ou `inconnu`. Les lignes de `cas_speciaux.csv` au statut `a_decider` sont des choix par défaut à confirmer avec Romain. Le lieu de décès n'a pas de libellé : pour lui, seules les lignes `*` et les motifs de la table s'appliquent.
+Un lieu de décès vide donne `NON_RENSEIGNE` (règle `non_renseigne`), avant toute autre règle : compté, jamais dessiné, distinct d'`INCONNU` (code présent mais illisible, comme « -   - » ou « 00000 »). Un lieu de naissance vide reste `INCONNU`.
+
+Chaque personne garde la règle appliquée : `cas_special`, `pays`, `code_actuel`, `ancien_code`, `prefixe`, `inconnu` ou `non_renseigne`. Les lignes de `cas_speciaux.csv` au statut `a_decider` sont des choix par défaut à confirmer avec Romain. Le lieu de décès n'a pas de libellé : pour lui, seules les lignes `*` et les motifs de la table s'appliquent.
+
+Anciennes colonies et territoires (982XX à 984XX), décision de Romain : une ligne `(code, *)` par code, quel que soit le libellé, car ces codes ne sont pas réutilisés, contrairement à 985XX.
+- 98201 à 98209 → Mauritanie, Sénégal, Guinée, Côte d'Ivoire, Bénin (Dahomey), Mali (Soudan français), Niger, Togo, Burkina (Haute-Volta).
+- 98301 à 98305 → Gabon, Congo (Moyen-Congo), Centrafrique (Oubangui-Chari), Tchad, Cameroun.
+- 98401 → Madagascar ; 98402 → `DEP:976` (Mayotte avant 2011) ; 98405 (« REUNION ») → `DEP:974`, que la règle du préfixe enverrait aux Terres australes ; 98406 → Djibouti.
+- 98404 (Terres australes) n'a pas de ligne : le préfixe donne `COM:984`.
 
 ### Pays
 
@@ -78,6 +106,12 @@ Code pays INSEE (99XXX) → ISO 3166-1 alpha-3 : `pipeline/pays.py`, d'après `d
   - `PAYS:99237` (« COREE », Corée d'avant la partition, absente du COG 2026, 4) : Corée du Sud (`KOR`) par convention, par la table de secours. La zone reste distincte de `PAYS:99239` : elle prend l'ancre de la Corée du Sud, pas son contour.
   - `PAYS:99425` (territoires britanniques des Antilles et Bermudes, 6) : ancre manuelle dans les Caraïbes, sans contour.
   - `PAYS:INCONNU` : jamais dessiné.
+- Anciens codes des fichiers annuels, absents du COG 2026, décisions de Romain (lignes `*` de `cas_speciaux.csv`) :
+  - 99141 (RDA) et 99142 (RFA, Sarre comprise) → `PAYS:99109` (Allemagne) ;
+  - 99202 (Yémen du Nord) et 99233 (Yémen du Sud) → `PAYS:99251` (Yémen) ;
+  - 99320 → `PAYS:99393` (Mozambique) ; 99307 → `PAYS:99332` (Kenya) ; 99209 (Sibérie) → `PAYS:99123` (Russie).
+  - 99000 et 99999, qui ne désignent aucun pays → `PAYS:INCONNU`, comme 99990.
+- `PAYS:99432` (territoires des États-Unis en Amérique, sans ISO3 ; libellé « VIERGES DES ETATS-UNIS (ILES) » dans les fichiers annuels) : ancre manuelle à San Juan (Porto Rico), sans contour, décision de Romain.
 
 ### Dates
 
@@ -116,11 +150,21 @@ python -m pipeline.principal exporter       # Parquet + oppositions → web/data
 python scripts/telecharger_contours.py      # Etalab et Natural Earth → data/raw/contours/
 python -m pipeline.principal contours       # contours + data/ref → web/data/zones.geojson
 python scripts/servir.py                    # site en local : http://localhost:8000/
+python -m pipeline.principal robustesse     # data/raw/ → data/interim/robustesse/<fichier>.csv (diagnostic)
 ```
 
-`preparer` accepte `--brut` et `--personnes` ; `exporter` accepte `--personnes`, `--oppositions`, `--sortie` et `--maille NAISSANCE DECES` (défaut : 1 1) ; `contours` accepte `--sources` et `--sortie`.
+`preparer` accepte `--brut` et `--personnes` ; `exporter` accepte `--personnes`, `--oppositions`, `--sortie` et `--maille NAISSANCE DECES` (défaut : 1 1) ; `contours` accepte `--sources` et `--sortie` ; `robustesse` accepte `--dossier`, `--rapports`, `--zones` et `--oppositions`.
 
 Le Parquet garde une ligne par enregistrement lu, doublons et exclusions compris, sans nom ni empreinte : sexe, dates imputées et qualités, codes, zones et règles des deux lieux, doublon, motif d'exclusion lié aux dates, clé d'opposition. Il reste en local ; seul le JSON part sur le site.
+
+### Robustesse
+
+`pipeline/robustesse.py` : un diagnostic, qui ne change rien à la chaîne. Il lit chaque fichier `.txt` de `data/raw/` (pas les sous-dossiers ; `deces.parquet` est ignoré) et écrit `data/interim/robustesse/<fichier>.csv` : colonnes `section`, `cle`, `valeur`, `detail` ; UTF-8 sans BOM, LF. Un fichier illisible a un rapport avec son erreur, sans arrêter les autres.
+
+- `lecture` : le verdict de `lire_fichier` (`acceptee`, ou `refusee` avec son message).
+- `format` : relecture avec le même décodage (`lignes_decodees`). Lignes en CRLF, en UTF-8, en Latin-1, chacune avec sa première ligne. Les lignes hors de 176 à 198 caractères ou de sexe inconnu sont comptées et écartées au lieu d'arrêter la lecture. La section `non_ascii` donne les champs où tombent les caractères non ASCII.
+- Puis les règles de `preparer` (`lignes_de_table`) : qualités des dates, règles des deux lieux (`non_renseigne` comprise), doublons, motifs d'exclusion, personnes retenues avant et après oppositions ; lieux `INCONNU` (code, et pour la naissance « commune | pays ») ; zones absentes des ancres de `web/data/zones.geojson` (`INCONNU`, `NON_RENSEIGNE` et `PAYS:INCONNU` y figurent toujours) ; années de décès. Oppositions et zones servent si leurs fichiers existent, sinon le rapport les dit `absentes`.
+- Aucun nom, aucune empreinte, aucun contenu de ligne : des comptes, des numéros de ligne, des codes de lieu et les libellés des lieux de naissance inconnus (pour compléter `cas_speciaux.csv`). Les rapports restent en local.
 
 ### Export
 
@@ -131,7 +175,7 @@ JSON pour le site, compact :
 - `comptes` : personnes comptées à part (doublons, exclusions par motif).
 - `zones` : identifiants triés ; `paquets` : 6 entiers par paquet, dans l'ordre de `colonnes` (rang de la zone de naissance, rang de la zone de décès, début de période de naissance, début de période de décès, sexe, poids).
 
-Les périodes sont des index de mois ; le site calcule le milieu avec la maille. Les paquets `INCONNU` sont exportés, jamais dessinés. Seules ces colonnes sortent.
+Les périodes sont des index de mois ; le site calcule le milieu avec la maille. Les paquets `INCONNU`, `NON_RENSEIGNE` et `PAYS:INCONNU` sont exportés, jamais dessinés. Seules ces colonnes sortent.
 
 Prototype : un seul fichier pour le mois. Base complète : l'export sera découpé en un fichier par zone.
 
@@ -157,7 +201,7 @@ Ancre d'une zone : l'ancre manuelle (`data/ref/ancres_manuelles.csv`) si elle ex
 
 - Capitale d'un pays : un lieu de classe (`FEATURECLA`) « Admin-0 capital » (capitale d'État), à défaut « Admin-0 region capital » (capitale de territoire : Nuuk, Oranjestad…), dont l'`ADM0_A3` vaut l'ISO3 du pays ou l'`ADM0_A3` de son contour (pour la table de secours, celui de la table). Juba est rangée sous `SSD`, le contour du Soudan du Sud sous `SDS` : les deux codes sont essayés. À classe égale, la capitale principale passe avant (`CAPALT` = 0, puis `ADM0CAP` = 1), puis la plus peuplée (`POP_MAX`) : La Paz plutôt que Sucre, Pretoria plutôt que Bloemfontein, Abidjan plutôt que Yamoussoukro. Pour la Palestine, la règle donnerait Gaza (deux capitales de territoire, Gaza la plus peuplée) : une ancre manuelle la met à Ramallah. L'ancre est le point du lieu, arrondi à 4 décimales ; elle peut tomber un peu hors du contour généralisé (port, île).
 - Pays sans capitale dans la couche, qui gardent l'ancre calculée : Féroé (99158), Sainte-Hélène (99306), Territoire britannique de l'océan Indien (99308), Sahara occidental (99389, sa capitale n'est qu'une « capital alt »), Saint-Martin néerlandais (99445), Pitcairn (99503), Nauru (99507), Cook (99520), Niue (99521), Antarctique (99699).
-- Ancres manuelles, toutes décidées par Romain : `COM:984` au centre de la Grande Terre des Kerguelen, `PAYS:99133` à Gibraltar (absent du 1:50m), `PAYS:99261` (Palestine) à Ramallah, `PAYS:99425` à Road Town.
+- Ancres manuelles, toutes décidées par Romain : `COM:984` au centre de la Grande Terre des Kerguelen, `PAYS:99133` à Gibraltar (absent du 1:50m), `PAYS:99261` (Palestine) à Ramallah, `PAYS:99425` à Road Town, `PAYS:99432` à San Juan (Porto Rico, Natural Earth).
 - La table de secours ne porte que sur des zones `PAYS:` ; les ancres manuelles, sur toute zone dessinable.
 - Les deux tables ont une colonne `statut` : `verifie` (décidé par Romain) ou `a_decider` (choix par défaut à confirmer).
 
@@ -181,7 +225,7 @@ Carte (prototype, étapes 8 et 9) :
 - Cercles à surface proportionnelle au nombre de personnes ; arcs et boucles d'épaisseur proportionnelle à sa racine. Les arcs sont des courbes de Bézier tracées en Web Mercator, bombées à gauche de leur trajet. Les boucles (nées et mortes dans la même zone) sont des cercles posés sur l'ancre, masquables par une case à cocher qui retire ces personnes des arcs, des cercles, des totaux et de l'animation.
 - Les cercles sont au bout d'arrivée de la lecture : zones de décès en avançant, zones de naissance en remontant. Ce sont des anneaux (Leaflet, cliquables, totaux) que l'animation remplit.
 - Une seule teinte pour les flux (bleu `#257de0`, `#338ced` en sombre : contraste ≥ 3:1 sur la terre et sur la zone choisie). Mode sombre choisi, par `prefers-color-scheme`.
-- Le panneau donne le résumé, la légende et un tableau des flux (100 lignes en vue d'ensemble). Les personnes dont l'autre lieu n'a pas d'ancre (`PAYS:INCONNU`) sont comptées, pas dessinées. Les comptes à part (doublons, oppositions) sont rappelés.
+- Le panneau donne le résumé, la légende et un tableau des flux (100 lignes en vue d'ensemble). Les personnes dont l'autre lieu n'a pas d'ancre (`PAYS:INCONNU`, `INCONNU`, `NON_RENSEIGNE`) sont comptées, pas dessinées. Les comptes à part (doublons, oppositions) sont rappelés.
 - L'état tient dans l'adresse : `#mode=nes_ici&zone=DEP:75&boucles=0&seuil=50&sens=remonter`, les valeurs par défaut n'y étant pas écrites ; sans état, vue d'ensemble. Changer de mode remet le sens par défaut du mode. La date de la frise n'est pas dans l'adresse.
 - Les noms viennent des données : ils sont insérés comme texte, jamais comme HTML.
 
@@ -216,17 +260,18 @@ Projet_webmapping_deces/
 ├── .gitignore                # exclut data/ (sauf data/ref/), web/data/*.json et web/data/*.geojson
 ├── .gitattributes            # LF forcé (Git pour Windows convertit en CRLF), sauf référentiels officiels et web/lib/
 ├── data/
-│   ├── raw/                  # fichiers INSEE bruts (deces-2026-m11.txt) ; contours/ : sources des contours
+│   ├── raw/                  # fichiers INSEE bruts (deces-2015.txt à deces-2025.txt, deces-2026-m11.txt) ; contours/ : sources des contours
 │   ├── ref/                  # communes.json (6.1.0), cas_speciaux.csv, v_pays_territoire_2026.csv,
 │   │                         # secours_natural_earth.csv, ancres_manuelles.csv
-│   └── interim/              # oppositions.csv, personnes-2026-m11.parquet (sans nom, avant oppositions)
+│   └── interim/              # oppositions.csv, personnes-2026-m11.parquet (sans nom, avant oppositions),
+│                             # robustesse/ (un rapport CSV par fichier brut)
 ├── scripts/
 │   ├── telecharger_oppositions.py   # data.gouv.fr → data/interim/oppositions.csv
 │   ├── telecharger_contours.py      # Etalab et Natural Earth (pays, capitales) → data/raw/contours/, empreintes vérifiées
 │   └── servir.py                    # sert web/ en local, types MIME fixés
 ├── pipeline/
 │   ├── __init__.py
-│   ├── lecture.py            # largeur fixe → enregistrements sans nom + clé de doublon
+│   ├── lecture.py            # largeur fixe (LF ou CRLF ; ASCII, UTF-8, Latin-1) → enregistrements sans nom + clé de doublon
 │   ├── dates.py              # lecture des dates, imputation, qualité
 │   ├── lieux.py              # code + libellé → zone et règle appliquée
 │   ├── pays.py               # code pays INSEE → ISO3
@@ -235,7 +280,8 @@ Projet_webmapping_deces/
 │   ├── paquets.py            # regroupement à une maille donnée
 │   ├── export.py             # JSON pour le site, écrit dans web/data/
 │   ├── contours.py           # contours et ancres (capitales, polylabel, manuelles) des zones → GeoJSON du site
-│   └── principal.py          # preparer : brut → Parquet ; exporter : Parquet + oppositions → JSON ; contours
+│   ├── robustesse.py         # diagnostic des fichiers bruts .txt → un rapport CSV par fichier
+│   └── principal.py          # preparer : brut → Parquet ; exporter : Parquet + oppositions → JSON ; contours ; robustesse
 ├── tests/
 │   ├── fixtures/             # deces_synthetique.txt, attendus.csv, oppositions_synthetique.csv
 │   ├── test_communes.py      # communes.json : version 6.1.0 figée, structure, zones du fichier d'essai
@@ -249,7 +295,8 @@ Projet_webmapping_deces/
 │   ├── test_export.py
 │   ├── test_contours.py      # ancres, tables de data/ref, zones fabriquées ; vrais contours si téléchargés
 │   ├── test_principal.py     # chaîne sur le fichier d'essai (attendus.csv), Parquet, preparer, exporter, contours
-│   ├── test_integration.py   # sur data/raw/deces-2026-m11.txt, sauté si le fichier est absent
+│   ├── test_robustesse.py    # diagnostic sur le fichier d'essai et ses variantes (CRLF, accents, lignes abîmées, lieu vide)
+│   ├── test_integration.py   # sur data/raw/deces-2026-m11.txt (chaîne et robustesse), sauté si le fichier est absent
 │   ├── test_web.py           # pied de page, Leaflet embarqué ; flux.js, la page, la frise et le seuil dans Edge ou Chrome sans fenêtre
 │   └── web/test_flux.html    # tests de web/js/flux.js, lancés par test_web.py
 └── web/                      # seul dossier déployé sur alwaysdata
@@ -279,7 +326,7 @@ Projet_webmapping_deces/
 - Zones de naissance les plus fréquentes : `DEP:75` 2 989, `DEP:59` 2 367, `PAYS:99352` 1 959, `DEP:62` 1 573.
 - Zones de décès les plus fréquentes : `DEP:59` 2 002, `DEP:13` 1 687, `DEP:75` 1 459, `DEP:33` 1 291.
 - Paquets : 51 714 à la maille (1, 1), 24 827 à la maille (60, 12).
-- Toutes les zones du mois, sauf `INCONNU` et `PAYS:INCONNU`, ont une ancre ; trois n'ont pas de contour : `PAYS:99133`, `PAYS:99237` et `PAYS:99425`.
+- Toutes les zones du mois, sauf `INCONNU`, `NON_RENSEIGNE` et `PAYS:INCONNU`, ont une ancre ; trois n'ont pas de contour : `PAYS:99133`, `PAYS:99237` et `PAYS:99425`.
 
 Pour information, pas un chiffre de contrôle : avec les oppositions du 9 décembre 2026, 11 décès sont exclus et 55 236 personnes retenues.
 
@@ -297,10 +344,15 @@ Pour la première session, dans l'ordre, en s'arrêtant après chaque étape pou
 8. Carte Leaflet sans animation : fond, zones cliquables, choix du mode, cercles et arcs pondérés, pied de page des sources.
 9. Ancres des pays à leur capitale, recentrage sur la zone choisie, seuil de la vue d'ensemble ; frise du temps et animation des points dans les deux sens.
 
-État au 14 décembre 2026 : étapes 1 à 9 faites, premier commit local « Prototype mensuel » sur `main`.
+État au 15 décembre 2026 : étapes 1 à 9 faites, premier commit local « Prototype mensuel » sur `main`. Depuis, pas encore commités :
+- la commande `robustesse`, lancée sur les fichiers `.txt` de `data/raw/` (rapports dans `data/interim/robustesse/`) ;
+- la lecture des fins CRLF et des lignes en UTF-8 ou en Latin-1 ;
+- les lignes `(code, *)` des colonies et les anciens codes de pays de `cas_speciaux.csv` ;
+- la zone `NON_RENSEIGNE` ;
+- l'ancre de `PAYS:99432` à San Juan.
 
 - `web/data/paquets-2026-m11.json` : maille (1, 1), 51 703 paquets, 55 236 personnes (oppositions du 9 décembre 2026 : 11 exclues), 254 zones (99143 rejoint Chypre), 1,25 Mo (185 Ko compressé).
-- `web/data/zones.geojson` : 323 zones (109 françaises, 214 pays), dont 3 sans contour, et 21 entités de fond ; 2,0 Mo (641 Ko compressé), dont 82 % pour les pays.
+- `web/data/zones.geojson` : 324 zones (109 françaises, 215 pays), dont 4 sans contour, et 21 entités de fond ; 2,0 Mo (641 Ko compressé), dont 82 % pour les pays.
 
 Plus tard : « restés sur place » et « solde par zone », puis la base complète (export par zone, rendu de l'animation à revoir).
 

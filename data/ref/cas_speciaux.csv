@@ -5,19 +5,24 @@ code,libelle,zone,motif,statut
 94352,*,PAYS:99352,"Algérie française, Sud de l'Algérie",verifie
 97123,*,COM:977,"Saint-Barthélemy, ancienne commune de Guadeloupe",verifie
 97127,*,COM:978,"Saint-Martin, ancienne commune de Guadeloupe",verifie
-98201,ANCIEN MAURITANIE,PAYS:99336,"Ancienne colonie, aujourd'hui Mauritanie",verifie
-98202,ANCIEN SENEGAL,PAYS:99341,"Ancienne colonie, aujourd'hui Sénégal",verifie
-98203,ANCIENNE GUINEE,PAYS:99330,"Ancienne colonie, aujourd'hui Guinée",verifie
-98204,ANCIENNE COTE D'IVOIRE,PAYS:99326,"Ancienne colonie, aujourd'hui Côte d'Ivoire",verifie
-98205,EX-DAHOMEY,PAYS:99327,"Ancienne colonie, aujourd'hui Bénin",verifie
-98206,SOUDAN FRANCAIS,PAYS:99335,"Ancienne colonie, aujourd'hui Mali",verifie
-98207,ANCIEN NIGER,PAYS:99337,"Ancienne colonie, aujourd'hui Niger",verifie
-98209,EX-HAUTE VOLTA,PAYS:99331,"Ancienne colonie, aujourd'hui Burkina",verifie
-98301,ANCIEN GABON,PAYS:99328,"Ancienne colonie, aujourd'hui Gabon",verifie
-98305,ANCIEN CAMEROUN,PAYS:99322,"Ancien territoire, aujourd'hui Cameroun",verifie
-98401,ANCIEN MADAGASCAR,PAYS:99333,"Ancienne colonie, aujourd'hui Madagascar",verifie
-98402,COLL TERR MAYOTTE,DEP:976,Mayotte avant 2011,verifie
-98406,TERR FRANCAIS AFARS ISSAS,PAYS:99399,"Ancien territoire, aujourd'hui Djibouti",verifie
+98201,*,PAYS:99336,"Ancienne colonie (« ANCIEN MAURITANIE »), aujourd'hui Mauritanie",verifie
+98202,*,PAYS:99341,"Ancienne colonie (« ANCIEN SENEGAL »), aujourd'hui Sénégal",verifie
+98203,*,PAYS:99330,"Ancienne colonie (« ANCIENNE GUINEE »), aujourd'hui Guinée",verifie
+98204,*,PAYS:99326,"Ancienne colonie (« ANCIENNE COTE D'IVOIRE »), aujourd'hui Côte d'Ivoire",verifie
+98205,*,PAYS:99327,"Ancienne colonie (« EX-DAHOMEY »), aujourd'hui Bénin",verifie
+98206,*,PAYS:99335,"Ancienne colonie (« SOUDAN FRANCAIS »), aujourd'hui Mali",verifie
+98207,*,PAYS:99337,"Ancienne colonie (« ANCIEN NIGER »), aujourd'hui Niger",verifie
+98208,*,PAYS:99345,"Ancien territoire (« ANCIEN TOGO »), aujourd'hui Togo",verifie
+98209,*,PAYS:99331,"Ancienne colonie (« EX-HAUTE VOLTA »), aujourd'hui Burkina",verifie
+98301,*,PAYS:99328,"Ancienne colonie (« ANCIEN GABON »), aujourd'hui Gabon",verifie
+98302,*,PAYS:99324,"Ancienne colonie (« MOYEN CONGO »), aujourd'hui Congo",verifie
+98303,*,PAYS:99323,"Ancienne colonie (« OUBANGUI CHARI »), aujourd'hui Centrafrique",verifie
+98304,*,PAYS:99344,"Ancienne colonie (« ANCIEN TCHAD »), aujourd'hui Tchad",verifie
+98305,*,PAYS:99322,"Ancien territoire (« ANCIEN CAMEROUN »), aujourd'hui Cameroun",verifie
+98401,*,PAYS:99333,"Ancienne colonie (« ANCIEN MADAGASCAR »), aujourd'hui Madagascar",verifie
+98402,*,DEP:976,Mayotte avant 2011 (« COLL TERR MAYOTTE »),verifie
+98405,*,DEP:974,"La Réunion, ancien code (« REUNION ») ; sans cette ligne, le préfixe 984 donnerait les Terres australes",verifie
+98406,*,PAYS:99399,"Ancien territoire (« TERR FRANCAIS AFARS ISSAS »), aujourd'hui Djibouti",verifie
 98501,ACOUA,DEP:976,"Commune de Mayotte, ancien code 985XX",verifie
 98501,PONDICHERY,PAYS:99223,"Ancien comptoir, aujourd'hui Inde (code réutilisé par Mayotte)",verifie
 98502,BANDRABOUA,DEP:976,"Commune de Mayotte, ancien code 985XX",verifie
@@ -45,14 +50,23 @@ code,libelle,zone,motif,statut
 98601,ILES DU VENT,COM:987,Polynésie française,verifie
 98602,ILES SOUS LES VENTS,COM:987,Polynésie française,verifie
 98607,NOUVELLE CALEDONIE,COM:988,Nouvelle-Calédonie,verifie
+99000,*,PAYS:INCONNU,"Pas un code de pays : pays inconnu",verifie
 99115,*,PAYS:99116,"Tchécoslovaquie : Tchéquie par défaut, Slovaquie si la ville le permet",a_decider
 99124,*,PAYS:99208,"Turquie d'Europe, rattachée à la Turquie",verifie
+99141,*,PAYS:99109,"République démocratique allemande (RDA), ancien code absent du COG 2026 : Allemagne",verifie
+99142,*,PAYS:99109,"République fédérale d'Allemagne (RFA, Sarre comprise), ancien code absent du COG 2026 : Allemagne",verifie
 99143,*,PAYS:99254,"Chypre, ancien code (« CHYPRE EUROPE »)",verifie
+99202,*,PAYS:99251,"Yémen du Nord (République arabe du Yémen), ancien code absent du COG 2026 : Yémen",verifie
+99209,*,PAYS:99123,"Sibérie, ancien code absent du COG 2026 : Russie",verifie
+99233,*,PAYS:99251,"Yémen du Sud (Yémen démocratique), ancien code absent du COG 2026 : Yémen",verifie
 99244,*,PAYS:99243,"Viet Nam du Nord, aujourd'hui Viet Nam",verifie
 99245,*,PAYS:99243,"Viet Nam du Sud, aujourd'hui Viet Nam",verifie
 99305,*,PAYS:99322,Cameroun et Togo : Cameroun par défaut,a_decider
+99307,*,PAYS:99332,"Kenya, ancien code (« EX-KENYA ») absent du COG 2026",verifie
 99313,*,PAYS:99134,Provinces espagnoles d'Afrique : Espagne par défaut,a_decider
 99319,*,PAYS:99139,"Açores et Madère, Portugal",verifie
+99320,*,PAYS:99393,"Mozambique, ancien code (« EX-MOZAMBIQUE ») absent du COG 2026",verifie
 99325,*,PAYS:99350,"Tanger, Maroc",verifie
 99431,*,PAYS:99431,"Antilles néerlandaises, dissoutes en 2010 : garder telles quelles",a_decider
 99990,*,PAYS:INCONNU,Pays inconnu,verifie
+99999,*,PAYS:INCONNU,"Pas un code de pays : pays inconnu",verifie

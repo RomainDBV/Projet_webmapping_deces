@@ -152,9 +152,10 @@ def test_lire_ancres_manuelles(tmp_path: Path) -> None:
         "PAYS:99425,ouest,18.43,Antilles,raison,verifie",
         "PAYS:INCONNU,-64.62,18.43,Antilles,raison,verifie",
         "INCONNU,-64.62,18.43,Antilles,raison,verifie",
+        "NON_RENSEIGNE,-64.62,18.43,Antilles,raison,verifie",
         "PAYS:99425,-64.62,18.43,Antilles,raison,",
     ],
-    ids=["longitude", "latitude", "nombre", "pays_inconnu", "inconnu", "statut"],
+    ids=["longitude", "latitude", "nombre", "pays_inconnu", "inconnu", "non_renseigne", "statut"],
 )
 def test_ancre_manuelle_mal_formee(tmp_path: Path, ligne: str) -> None:
     with pytest.raises(ValueError):
@@ -487,12 +488,13 @@ def test_table_de_secours_reelle() -> None:
 
 def test_ancres_manuelles_reelles() -> None:
     ancres = lire_ancres_manuelles(REF / "ancres_manuelles.csv")
-    assert set(ancres) == {"COM:984", "PAYS:99133", "PAYS:99261", "PAYS:99425"}
+    assert set(ancres) == {"COM:984", "PAYS:99133", "PAYS:99261", "PAYS:99425", "PAYS:99432"}
     assert ancres["COM:984"].ancre == (69.13, -49.32)  # Kerguelen
     lon, lat = ancres["PAYS:99425"].ancre
     assert -90 < lon < -59 and 10 < lat < 33  # Caraïbes et Bermudes
     assert ancres["PAYS:99133"].ancre == (-5.35, 36.14)  # Gibraltar
     assert ancres["PAYS:99261"].ancre == (35.2062, 31.9029)  # Ramallah
+    assert ancres["PAYS:99432"].ancre == (-66.13, 18.44)  # San Juan (Porto Rico)
 
 
 def test_statuts_des_tables_reelles() -> None:
@@ -507,6 +509,7 @@ def test_statuts_des_tables_reelles() -> None:
         "PAYS:99425": "verifie",
         "PAYS:99133": "verifie",
         "PAYS:99261": "verifie",
+        "PAYS:99432": "verifie",
         "COM:984": "verifie",
     }
 
@@ -517,6 +520,7 @@ def test_pourquoi_ces_zones_sont_en_secours_ou_en_ancre_manuelle() -> None:
     assert "99237" not in pays  # Corée d'avant la partition
     assert pays["99239"].iso3 == "KOR"
     assert pays["99425"].iso3 is None
+    assert pays["99432"].iso3 is None  # territoires des États-Unis en Amérique
     assert pays["99133"].iso3 == "GIB"
     assert pays["99261"].iso3 == "PSE"  # Palestine : Ramallah plutôt que Gaza, que donne la règle des capitales
 
@@ -611,6 +615,7 @@ def test_kosovo_coree_antilles_gibraltar(reelles: list[Entite]) -> None:
     assert zones["PAYS:99237"].geometrie is None
     assert zones["PAYS:99237"].ancre == zones["PAYS:99239"].ancre
     assert zones["PAYS:99425"].geometrie is None and zones["PAYS:99425"].ancre == (-64.62, 18.43)
+    assert zones["PAYS:99432"].geometrie is None and zones["PAYS:99432"].ancre == (-66.13, 18.44)
     assert zones["PAYS:99133"].geometrie is None and zones["PAYS:99133"].ancre == (-5.35, 36.14)
 
 
@@ -706,7 +711,6 @@ def test_pays_sans_zone(reelles: list[Entite]) -> None:
         "99319",
         "99363",
         "99427",
-        "99432",
         "99443",  # …Bonaire, Saint-Eustache et Saba, absents du 1:50m
         "99446",
         "99447",

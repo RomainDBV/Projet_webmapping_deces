@@ -4,12 +4,13 @@ Règles, dans l'ordre (voir CLAUDE.md) :
 1. table des cas spéciaux : (code, libellé exact), puis (code, « * »), puis
    (motif, « * ») du plus précis au plus large ; un motif finit par des X
    (985XX : tout code qui commence par 985) ;
-2. code 99XXX → pays ;
+2. code 99XXX → pays ; un code qui commence par 99 sans faire 5 chiffres → PAYS:INCONNU ;
 3. code actuel de communes.json → son département ou sa collectivité ;
 4. ancien code de communes.json → zone de la commune qui le porte ;
 5. préfixe qui est un département ou une collectivité existants ;
 6. sinon INCONNU.
 Le lieu de décès n'a pas de libellé : seules les lignes « * » de la table s'y appliquent.
+Un lieu de décès vide donne NON_RENSEIGNE, avant toute autre règle.
 """
 
 from __future__ import annotations
@@ -28,6 +29,8 @@ TOUS_LIBELLES = "*"
 JOKER = "X"
 LONGUEUR_CODE = 5
 INCONNU = "INCONNU"
+NON_RENSEIGNE = "NON_RENSEIGNE"  # lieu de décès vide dans le fichier
+PAYS_INCONNU = "PAYS:INCONNU"
 
 CAS_SPECIAL = "cas_special"
 PAYS = "pays"
@@ -35,8 +38,12 @@ CODE_ACTUEL = "code_actuel"
 ANCIEN_CODE = "ancien_code"
 PREFIXE = "prefixe"
 REGLE_INCONNU = "inconnu"
+REGLE_NON_RENSEIGNE = "non_renseigne"
 
-_FORMAT_ZONE = re.compile(r"DEP:(\d{2}|2A|2B|97[1-46])|COM:(97[578]|98[46-9])|PAYS:(\d{5}|INCONNU)|INCONNU")
+_FORMAT_ZONE = re.compile(
+    r"DEP:(\d{2}|2A|2B|97[1-46])|COM:(97[578]|98[46-9])|PAYS:(\d{5}|INCONNU)|INCONNU|NON_RENSEIGNE"
+)
+_CODE_PAYS = re.compile(r"99\d{3}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -133,7 +140,7 @@ def _lieu(code: str, libelle: str | None, referentiel: Referentiel) -> Lieu:
             if (motif, TOUS_LIBELLES) in cas:
                 return Lieu(cas[(motif, TOUS_LIBELLES)], CAS_SPECIAL)
     if code.startswith("99"):
-        return Lieu(f"PAYS:{code}", PAYS)
+        return Lieu(f"PAYS:{code}" if _CODE_PAYS.fullmatch(code) else PAYS_INCONNU, PAYS)
     if code in referentiel.actuels:
         return Lieu(referentiel.actuels[code], CODE_ACTUEL)
     if code in referentiel.anciens:
@@ -148,4 +155,6 @@ def lieu_de_naissance(code: str, libelle: str, referentiel: Referentiel) -> Lieu
 
 
 def lieu_de_deces(code: str, referentiel: Referentiel) -> Lieu:
+    if not code:
+        return Lieu(NON_RENSEIGNE, REGLE_NON_RENSEIGNE)
     return _lieu(code, None, referentiel)

@@ -51,7 +51,7 @@ from shapely.geometry import Point, Polygon, box, mapping, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import polylabel
 
-from pipeline.lieux import INCONNU, zone_du_departement, zone_valide
+from pipeline.lieux import INCONNU, NON_RENSEIGNE, zone_du_departement, zone_valide
 from pipeline.pays import PREFIXE_ZONE, Pays, lire_pays
 
 
@@ -99,7 +99,7 @@ STATUTS = frozenset({"verifie", "a_decider"})
 COLONNES_SECOURS = ("zone", "adm0_a3", "nom", "motif", "statut")
 COLONNES_ANCRES = ("zone", "longitude", "latitude", "nom", "motif", "statut")
 _ADM0_A3 = re.compile(r"[A-Z0-9]{3}")
-_ZONES_NON_DESSINEES = frozenset({INCONNU, PREFIXE_ZONE + INCONNU})
+_ZONES_NON_DESSINEES = frozenset({INCONNU, NON_RENSEIGNE, PREFIXE_ZONE + INCONNU})
 _MONDE_MERCATOR = box(-180, -LATITUDE_MAX, 180, LATITUDE_MAX)
 
 Ancre = tuple[float, float]  # (longitude, latitude)

@@ -18,6 +18,7 @@ from pipeline.lieux import (
     lieu_de_naissance,
     lire_cas_speciaux,
     zone_du_departement,
+    zone_valide,
 )
 
 RACINE = Path(__file__).resolve().parent.parent
@@ -145,7 +146,7 @@ def test_regle_5_prefixe(referentiel: Referentiel, code: str, lieu: Lieu) -> Non
         ("99115", "PRAGUE", Lieu("PAYS:99116", "cas_special")),  # statut a_decider : appliqué par défaut
         ("99143", "CHYPRE EUROPE", Lieu("PAYS:99254", "cas_special")),  # ancien code de Chypre
         ("99352", "ALGER", Lieu("PAYS:99352", "pays")),
-        ("99999", "", Lieu("PAYS:99999", "pays")),
+        ("99999", "", Lieu("PAYS:INCONNU", "cas_special")),
     ],
 )
 def test_naissance_cas_speciaux(referentiel: Referentiel, code: str, libelle: str, lieu: Lieu) -> None:
@@ -158,12 +159,119 @@ def test_naissance_cas_speciaux(referentiel: Referentiel, code: str, libelle: st
         ("99245", Lieu("PAYS:99243", "cas_special")),  # ligne « * » : s'applique au décès
         ("97127", Lieu("COM:978", "cas_special")),
         ("98506", Lieu("DEP:976", "cas_special")),  # lignes à libellé ignorées, motif 985XX appliqué
-        ("98201", Lieu("INCONNU", "inconnu")),  # seules des lignes à libellé : ignorées au décès
+        ("98602", Lieu("COM:986", "prefixe")),  # seule une ligne à libellé (ILES SOUS LES VENTS) : ignorée au décès
+        ("98201", Lieu("PAYS:99336", "cas_special")),
         ("99134", Lieu("PAYS:99134", "pays")),
     ],
 )
 def test_deces_seules_les_lignes_etoile(referentiel: Referentiel, code: str, lieu: Lieu) -> None:
     assert lieu_de_deces(code, referentiel) == lieu
+
+
+# --- Anciennes colonies : 982XX à 984XX, quel que soit le libellé ----------------
+
+
+COLONIES = [
+    ("98201", "PAYS:99336"),  # Mauritanie
+    ("98202", "PAYS:99341"),  # Sénégal
+    ("98203", "PAYS:99330"),  # Guinée
+    ("98204", "PAYS:99326"),  # Côte d'Ivoire
+    ("98205", "PAYS:99327"),  # Dahomey, aujourd'hui Bénin
+    ("98206", "PAYS:99335"),  # Soudan français, aujourd'hui Mali
+    ("98207", "PAYS:99337"),  # Niger
+    ("98208", "PAYS:99345"),  # Togo
+    ("98209", "PAYS:99331"),  # Haute-Volta, aujourd'hui Burkina
+    ("98301", "PAYS:99328"),  # Gabon
+    ("98302", "PAYS:99324"),  # Moyen-Congo, aujourd'hui Congo
+    ("98303", "PAYS:99323"),  # Oubangui-Chari, aujourd'hui Centrafrique
+    ("98304", "PAYS:99344"),  # Tchad
+    ("98305", "PAYS:99322"),  # Cameroun
+    ("98401", "PAYS:99333"),  # Madagascar
+    ("98402", "DEP:976"),  # Mayotte avant 2011
+    ("98405", "DEP:974"),  # La Réunion
+    ("98406", "PAYS:99399"),  # Afars et Issas, aujourd'hui Djibouti
+]
+
+
+@pytest.mark.parametrize("code, zone", COLONIES)
+@pytest.mark.parametrize("libelle", ["", "AUTRE LIBELLE"])
+def test_colonies_quel_que_soit_le_libelle(referentiel: Referentiel, code: str, zone: str, libelle: str) -> None:
+    assert lieu_de_naissance(code, libelle, referentiel) == Lieu(zone, "cas_special")
+    assert lieu_de_deces(code, referentiel) == Lieu(zone, "cas_special")
+
+
+@pytest.mark.parametrize(
+    "code, libelle, zone",
+    [
+        # libellés des fichiers bruts, puis variantes plus anciennes
+        ("98302", "MOYEN CONGO", "PAYS:99324"),
+        ("98303", "OUBANGUI CHARI", "PAYS:99323"),
+        ("98304", "ANCIEN TCHAD", "PAYS:99344"),
+        ("98208", "ANCIEN TOGO", "PAYS:99345"),
+        ("98205", "DAHOMEY", "PAYS:99327"),
+        ("98209", "HAUTE VOLTA", "PAYS:99331"),
+        ("98204", "ANCIEN COTE D'IVOIRE", "PAYS:99326"),
+        ("98405", "REUNION", "DEP:974"),  # et non COM:984 par le préfixe
+        ("98405", "SAINT PIERRE", "DEP:974"),
+    ],
+)
+def test_colonies_libelles_reels(referentiel: Referentiel, code: str, libelle: str, zone: str) -> None:
+    assert lieu_de_naissance(code, libelle, referentiel) == Lieu(zone, "cas_special")
+
+
+def test_colonies_sans_ligne_a_libelle(referentiel: Referentiel) -> None:
+    lignes_982_984 = {cle for cle in referentiel.cas_speciaux if cle[0][:3] in ("982", "983", "984")}
+    assert lignes_982_984 == {(code, "*") for code, _ in COLONIES}
+
+
+def test_terres_australes_par_le_prefixe(referentiel: Referentiel) -> None:
+    assert lieu_de_naissance("98404", "TERRES AUSTRALES ET ANTARTIQUE", referentiel) == Lieu("COM:984", "prefixe")
+
+
+# --- Anciens codes de pays et codes qui ne désignent aucun pays ---------------------
+
+
+@pytest.mark.parametrize(
+    "code, zone",
+    [
+        ("99141", "PAYS:99109"),  # RDA → Allemagne
+        ("99142", "PAYS:99109"),  # RFA → Allemagne
+        ("99202", "PAYS:99251"),  # Yémen du Nord → Yémen
+        ("99233", "PAYS:99251"),  # Yémen du Sud → Yémen
+        ("99320", "PAYS:99393"),  # Mozambique
+        ("99307", "PAYS:99332"),  # Kenya
+        ("99209", "PAYS:99123"),  # Sibérie → Russie
+        ("99999", "PAYS:INCONNU"),
+        ("99000", "PAYS:INCONNU"),
+        ("99990", "PAYS:INCONNU"),
+    ],
+)
+def test_anciens_codes_de_pays(referentiel: Referentiel, code: str, zone: str) -> None:
+    assert lieu_de_naissance(code, "", referentiel) == Lieu(zone, "cas_special")
+    assert lieu_de_deces(code, referentiel) == Lieu(zone, "cas_special")
+
+
+@pytest.mark.parametrize("code", ["99", "999", "9912", "99 12", "99ABC"])
+def test_code_99_mal_forme_donne_pays_inconnu(referentiel: Referentiel, code: str) -> None:
+    assert lieu_de_naissance(code, "", referentiel) == Lieu("PAYS:INCONNU", "pays")
+    assert lieu_de_deces(code, referentiel) == Lieu("PAYS:INCONNU", "pays")
+
+
+# --- Lieu de décès vide : NON_RENSEIGNE, distinct d'INCONNU -------------------------
+
+
+def test_lieu_de_deces_vide(referentiel: Referentiel) -> None:
+    assert lieu_de_deces("", referentiel) == Lieu("NON_RENSEIGNE", "non_renseigne")
+    assert zone_valide("NON_RENSEIGNE")
+
+
+@pytest.mark.parametrize("code", ["-   -", "00000", "98299"])
+def test_lieu_de_deces_illisible_reste_inconnu(referentiel: Referentiel, code: str) -> None:
+    assert lieu_de_deces(code, referentiel) == Lieu("INCONNU", "inconnu")
+
+
+def test_lieu_de_naissance_vide_reste_inconnu(referentiel: Referentiel) -> None:
+    assert lieu_de_naissance("", "", referentiel) == Lieu("INCONNU", "inconnu")
 
 
 # --- Motif 985XX : anciens codes de Mayotte -------------------------------------

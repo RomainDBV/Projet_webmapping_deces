@@ -24,10 +24,20 @@ python -m pipeline.principal exporter         # Parquet + oppositions → web/da
 python scripts/telecharger_contours.py        # contours Etalab, pays et capitales Natural Earth → data/raw/contours/
 python -m pipeline.principal contours         # contours et ancres → web/data/zones.geojson
 python scripts/servir.py                      # site en local : http://localhost:8000/
+python -m pipeline.principal robustesse       # data/raw/ → data/interim/robustesse/, un rapport CSV par fichier
 ```
 
 Les oppositions s'appliquent à l'export : après une nouvelle liste, relancer
 le script puis `exporter`, sans repasser par `preparer`.
+
+La lecture accepte les fins de ligne LF ou CRLF et les lignes en ASCII, UTF-8 ou
+Latin-1 (fichiers annuels), et les compte.
+
+`robustesse` est un diagnostic : il passe chaque fichier brut `.txt` de `data/raw/`
+par les règles de la chaîne et écrit un rapport CSV par fichier (verdict de la
+lecture, fins de ligne et encodages, dates, règles de lieu, lieux inconnus ou non
+renseignés, zones sans ancre, doublons, exclusions), sans nom ni contenu de ligne.
+La base complète partira des fichiers bruts, pas du Parquet agrégé de data.gouv.fr.
 
 Les fichiers INSEE bruts vont dans `data/raw/` (non suivis par git).
 `tests/test_integration.py` vérifie les chiffres de contrôle sur

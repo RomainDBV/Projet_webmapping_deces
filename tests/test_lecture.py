@@ -8,7 +8,8 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.lecture import Enregistrement, LigneInvalide, lire_fichier, lire_ligne
+from pipeline.lecture import ASCII, LATIN1, UTF8, Enregistrement, Format, LigneInvalide, decoder, lignes_decodees
+from pipeline.lecture import lire_fichier, lire_ligne
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 ESSAI = FIXTURES / "deces_synthetique.txt"
@@ -112,11 +113,68 @@ def test_fichier_avec_une_ligne_trop_courte(tmp_path: Path) -> None:
         list(lire_fichier(chemin))
 
 
-def test_fichier_en_crlf_refuse(tmp_path: Path) -> None:
+def test_fichier_en_crlf_lu_et_compte(tmp_path: Path, enregistrements: list[Enregistrement]) -> None:
     chemin = tmp_path / "deces.txt"
-    chemin.write_text(LIGNES_BRUTES[0] + "\r\n", encoding="ascii", newline="")
-    with pytest.raises(LigneInvalide, match="CRLF"):
+    chemin.write_bytes(b"".join(ligne.encode("ascii") + b"\r\n" for ligne in LIGNES_BRUTES))
+    format_ = Format()
+    assert list(lire_fichier(chemin, format_)) == enregistrements
+    assert format_ == Format(lignes=29, crlf=29, utf8=0, latin1=0)
+
+
+def test_fichier_mi_lf_mi_crlf(tmp_path: Path) -> None:
+    chemin = tmp_path / "deces.txt"
+    chemin.write_bytes(LIGNES_BRUTES[0].encode("ascii") + b"\r\n" + LIGNES_BRUTES[1].encode("ascii") + b"\n")
+    format_ = Format()
+    assert [e.code_lieu_deces for e in lire_fichier(chemin, format_)] == ["01001", "75115"]
+    assert (format_.lignes, format_.crlf) == (2, 1)
+
+
+def _accentuer(brute: str) -> str:
+    """« É » dans le libellé de la commune et dans le numéro d'acte, comme dans les fichiers annuels."""
+    return brute[:94] + "VILLEURBANNÉ" + brute[106:175] + "É" + brute[176:]
+
+
+@pytest.mark.parametrize("encodage, attendu", [("utf-8", UTF8), ("latin-1", LATIN1)])
+def test_ligne_accentuee(tmp_path: Path, encodage: str, attendu: str) -> None:
+    accentuee = _accentuer(LIGNES_BRUTES[0])
+    assert len(accentuee) == 198
+    chemin = tmp_path / "deces.txt"
+    chemin.write_bytes(accentuee.encode(encodage) + b"\r\n" + LIGNES_BRUTES[1].encode("ascii") + b"\n")
+    lues = list(lignes_decodees(chemin))
+    assert [(l.numero, l.texte, l.encodage, l.crlf) for l in lues] == [
+        (1, accentuee, attendu, True),
+        (2, LIGNES_BRUTES[1], ASCII, False),
+    ]
+    format_ = Format()
+    e = next(lire_fichier(chemin, format_))
+    assert (e.commune_naissance, e.numero_acte) == ("VILLEURBANNÉ", "00000000É")
+    assert e.empreinte == lire_ligne(LIGNES_BRUTES[0], 1).empreinte  # accents hors de la clé
+    format_attendu = {UTF8: Format(1, 1, 1, 0), LATIN1: Format(1, 1, 0, 1)}[attendu]
+    assert format_ == format_attendu
+
+
+def test_decoder() -> None:
+    assert decoder(b"ABC") == ("ABC", ASCII)
+    assert decoder("É".encode("utf-8")) == ("É", UTF8)
+    assert decoder("É".encode("latin-1")) == ("É", LATIN1)
+
+
+def test_longueur_comptee_en_caracteres(tmp_path: Path) -> None:
+    # 198 caractères, mais 200 octets en UTF-8 et 199 avec le CR : acceptée
+    accentuee = _accentuer(LIGNES_BRUTES[0])
+    chemin = tmp_path / "deces.txt"
+    chemin.write_bytes(accentuee.encode("utf-8") + b"\r\n")
+    assert len(list(lire_fichier(chemin))) == 1
+    # 199 caractères : refusée, même en CRLF
+    chemin.write_bytes((LIGNES_BRUTES[0] + " ").encode("ascii") + b"\r\n")
+    with pytest.raises(LigneInvalide, match="ligne 1 : 199 caractères"):
         list(lire_fichier(chemin))
+
+
+def test_format_sans_compte_par_defaut(enregistrements: list[Enregistrement]) -> None:
+    format_ = Format()
+    assert list(lire_fichier(ESSAI, format_)) == enregistrements
+    assert format_ == Format(lignes=29)
 
 
 def test_le_nom_n_est_jamais_conserve(enregistrements: list[Enregistrement]) -> None:

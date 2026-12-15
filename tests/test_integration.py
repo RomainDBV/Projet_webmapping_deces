@@ -18,6 +18,7 @@ from pipeline.lieux import charger_referentiel
 from pipeline.paquets import regrouper, selectionner
 from pipeline.pays import iso3_de_zone, lire_pays
 from pipeline.principal import comptes, construire_table, ecrire_personnes, exporter, personnes_retenues
+from pipeline.robustesse import Contexte, diagnostiquer, lire_zones_ancrees
 
 RACINE = Path(__file__).resolve().parent.parent
 FICHIER = RACINE / "data" / "raw" / "deces-2026-m11.txt"
@@ -141,6 +142,25 @@ def test_somme_des_poids_par_zone(personnes: pd.DataFrame, mode: str, colonne: s
     assert sommes.to_dict() == personnes[colonne].value_counts().to_dict()
     for zone in ("DEP:75", "PAYS:99352"):
         assert selectionner(paquets, mode, zone)["poids"].sum() == sommes.get(zone, 0)
+
+
+def test_robustesse_du_mois(table: pd.DataFrame) -> None:
+    """Le diagnostic de robustesse retrouve les chiffres de contrôle sur le fichier du mois."""
+    referentiel = charger_referentiel(REF / "communes.json", REF / "cas_speciaux.csv")
+    zones = RACINE / "web" / "data" / "zones.geojson"
+    ancrees = lire_zones_ancrees(zones) if zones.exists() else None
+    lignes = diagnostiquer(FICHIER, Contexte(referentiel, zones_ancrees=ancrees, oppositions=None))
+    valeurs = {(ligne.section, ligne.cle): ligne.valeur for ligne in lignes}
+    assert valeurs[("lecture", "verdict")] == "acceptee"
+    assert (valeurs[("format", "lignes")], valeurs[("format", "lignes_diagnostiquees")]) == (55_249, 55_249)
+    anomalies = ("lignes_crlf", "lignes_utf8", "lignes_latin1", "longueur_hors_norme", "sexe_invalide")
+    assert sum(valeurs[("format", cle)] for cle in anomalies) == 0  # ASCII, LF, 198 caractères
+    regles = {cle: n for (section, cle), n in valeurs.items() if section == "regle_naissance" and n}
+    assert regles == _effectifs(table["regle_naissance"])
+    assert (valeurs[("comptes", "doublon")], valeurs[("comptes", "retenues")]) == (2, 55_247)
+    if ancrees is not None:
+        sans_ancre = {cle for (section, cle) in valeurs if section.endswith("_sans_ancre")}
+        assert sans_ancre <= {"INCONNU", "NON_RENSEIGNE", "PAYS:INCONNU"}
 
 
 def test_toutes_les_zones_du_mois_ont_une_ancre(table: pd.DataFrame) -> None:
