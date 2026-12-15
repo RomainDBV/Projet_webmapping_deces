@@ -4,8 +4,11 @@ Sources, téléchargées par scripts/telecharger_contours.py dans data/raw/conto
 figées par leur empreinte SHA-256 :
 - départements et collectivités : « Contours administratifs » d'Etalab (data.gouv.fr,
   ODbL), tirés d'IGN Admin Express COG et généralisés à 1 000 m ;
-- pays : Natural Earth, admin 0 countries au 1:50m, version 5.1.2 (domaine public) ;
-- capitales : Natural Earth, populated places au 1:50m, version 5.1.2 (domaine public).
+- pays : Natural Earth, admin 0 countries au 1:50m, version 5.1.2 (domaine public).
+
+Avant tout, la table des transferts (data/ref/transferts_natural_earth.csv) fait passer
+un polygone d'une entité Natural Earth à une autre : la Crimée, rangée sous la Russie,
+rejoint l'Ukraine.
 
 Contour d'une zone :
 - département ou collectivité : son contour Etalab, coupé au sud de COUPURES_SUD s'il y
@@ -22,11 +25,9 @@ d'aucune zone restent en fond de carte, sans zone ni ancre.
 Ancre d'une zone, par ordre de priorité :
 1. l'ancre manuelle (data/ref/ancres_manuelles.csv), qui doit tomber dans le contour de
    la zone s'il y en a un ;
-2. pour un pays, sa capitale dans Natural Earth (voir lire_capitales), cherchée sous
-   l'ISO3 du pays puis sous l'ADM0_A3 de ses entités ;
-3. sinon, et toujours pour un département ou une collectivité : le pôle
-   d'inaccessibilité (polylabel de shapely) du plus grand polygone, calculé en Web
-   Mercator, la projection de la carte : le point visible le plus éloigné des bords.
+2. sinon, pour un pays comme pour un département ou une collectivité : le centroïde du
+   plus grand polygone, calculé en Web Mercator, la projection de la carte ; s'il tombe
+   hors du polygone (Croatie, Chili…), son pôle d'inaccessibilité (polylabel de shapely).
 Une zone sans contour ni ancre manuelle n'est pas dessinée. Les coordonnées des
 contours sont arrondies au millième de degré.
 """
@@ -73,23 +74,15 @@ SOURCE_PAYS = Source(
     "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_50m_admin_0_countries.geojson",
     "3e458fc036ad0a66411f2c1e6cac49c5d7bfb81cb1123bc513b22511a2b7fdeb",
 )
-
-SOURCE_VILLES = Source(
-    "https://raw.githubusercontent.com/nvkelso/natural-earth-vector/v5.1.2/geojson/ne_50m_populated_places.geojson",
-    "da4662b7bbfeb897d02f228c5839131dce27acff5717630f91ccff4f67828ee7",
-)
-SOURCES = (SOURCE_DEPARTEMENTS, SOURCE_PAYS, SOURCE_VILLES)
+SOURCES = (SOURCE_DEPARTEMENTS, SOURCE_PAYS)
 
 SOUVERAINETE_FRANCE = "FR1"
-# Classes de lieux retenues comme capitales, par ordre de préférence : capitale d'État,
-# puis capitale d'un territoire dépendant (Nuuk, Oranjestad, Hong Kong…).
-CLASSES_CAPITALES = ("Admin-0 capital", "Admin-0 region capital")
 ANCRE_CALCULEE = "calculee"
-ANCRE_CAPITALE = "capitale"
 ANCRE_MANUELLE = "manuelle"
 PRECISION = 0.001  # degré, environ 100 m
 DECIMALES_CONTOUR = 3
 DECIMALES_ANCRE = 4
+DECIMALES_ANCRE_FINES = 7  # pour une ancre qui sortirait d'un polygone très fin une fois arrondie
 LATITUDE_MAX = 85.051129  # limite de Web Mercator
 RAYON_TERRE = 6_378_137.0  # m, sphère de Web Mercator
 FINESSE_POLYLABEL = 1_000  # tolérance = plus grande dimension / FINESSE_POLYLABEL
@@ -98,6 +91,7 @@ COUPURES_SUD: Mapping[str, float] = {"COM:984": -60.0}  # zone → latitude sous
 STATUTS = frozenset({"verifie", "a_decider"})
 COLONNES_SECOURS = ("zone", "adm0_a3", "nom", "motif", "statut")
 COLONNES_ANCRES = ("zone", "longitude", "latitude", "nom", "motif", "statut")
+COLONNES_TRANSFERTS = ("de", "vers", "longitude", "latitude", "nom", "motif", "statut")
 _ADM0_A3 = re.compile(r"[A-Z0-9]{3}")
 _ZONES_NON_DESSINEES = frozenset({INCONNU, NON_RENSEIGNE, PREFIXE_ZONE + INCONNU})
 _MONDE_MERCATOR = box(-180, -LATITUDE_MAX, 180, LATITUDE_MAX)
@@ -118,10 +112,13 @@ class AncreManuelle:
 
 
 @dataclass(frozen=True, slots=True)
-class Capitale:
+class Transfert:
+    """Le polygone de l'entité « de » qui contient le point passe à l'entité « vers » (ADM0_A3)."""
+
+    de: str
+    vers: str
+    point: Ancre
     nom: str
-    ancre: Ancre
-    classe: str
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,7 +129,7 @@ class Entite:
     nom: str
     geometrie: BaseGeometry | None
     ancre: Ancre | None
-    source_ancre: str = ANCRE_CALCULEE  # calculee, capitale ou manuelle ; pas exportée
+    source_ancre: str = ANCRE_CALCULEE  # calculee ou manuelle ; pas exportée
 
 
 # --- Sources -------------------------------------------------------------------------
@@ -197,44 +194,66 @@ def lire_secours(chemin: Path | str) -> dict[str, Secours]:
     return secours
 
 
+def _coordonnees(chemin: Path | str, numero: int, ligne: dict[str, str]) -> Ancre:
+    try:
+        lon, lat = float(ligne["longitude"]), float(ligne["latitude"])
+    except ValueError:
+        raise ValueError(f"{chemin}, ligne {numero} : coordonnées non numériques") from None
+    if not (-180 <= lon <= 180 and -90 <= lat <= 90):
+        raise ValueError(f"{chemin}, ligne {numero} : coordonnées ({lon}, {lat}) hors du globe")
+    return lon, lat
+
+
 def lire_ancres_manuelles(chemin: Path | str) -> dict[str, AncreManuelle]:
     ancres = {}
     for numero, ligne in _lignes(chemin, COLONNES_ANCRES, pays_seulement=False):
-        try:
-            lon, lat = float(ligne["longitude"]), float(ligne["latitude"])
-        except ValueError:
-            raise ValueError(f"{chemin}, ligne {numero} : coordonnées non numériques") from None
-        if not (-180 <= lon <= 180 and -90 <= lat <= 90):
-            raise ValueError(f"{chemin}, ligne {numero} : coordonnées ({lon}, {lat}) hors du globe")
-        ancres[ligne["zone"]] = AncreManuelle((lon, lat), ligne["nom"])
+        ancres[ligne["zone"]] = AncreManuelle(_coordonnees(chemin, numero, ligne), ligne["nom"])
     return ancres
 
 
-def lire_capitales(villes: list[dict[str, Any]]) -> dict[str, Capitale]:
-    """Code à trois lettres (ADM0_A3 du lieu) → capitale.
+def lire_transferts(chemin: Path | str) -> list[Transfert]:
+    """Polygones à faire passer d'une entité Natural Earth à une autre, dans l'ordre du fichier."""
+    transferts = []
+    with open(chemin, encoding="utf-8", newline="") as fichier:
+        lecteur = csv.DictReader(fichier)
+        if tuple(lecteur.fieldnames or ()) != COLONNES_TRANSFERTS:
+            raise ValueError(f"{chemin} : colonnes {lecteur.fieldnames}, attendu {COLONNES_TRANSFERTS}")
+        for numero, ligne in enumerate(lecteur, start=2):
+            de, vers = ligne["de"], ligne["vers"]
+            if not (_ADM0_A3.fullmatch(de) and _ADM0_A3.fullmatch(vers)) or de == vers:
+                raise ValueError(f"{chemin}, ligne {numero} : ADM0_A3 {de!r} → {vers!r} mal formés")
+            if ligne["statut"] not in STATUTS:
+                raise ValueError(f"{chemin}, ligne {numero} : statut {ligne['statut']!r}, attendu {sorted(STATUTS)}")
+            transferts.append(Transfert(de, vers, _coordonnees(chemin, numero, ligne), ligne["nom"]))
+    return transferts
 
-    Seules comptent les classes de CLASSES_CAPITALES, la première avant la seconde. À
-    classe égale, la capitale principale (CAPALT 0, puis ADM0CAP 1) passe avant, puis la
-    plus peuplée (POP_MAX) : La Paz plutôt que Sucre, Pretoria plutôt que Bloemfontein,
-    Abidjan plutôt que Yamoussoukro. Les coordonnées sont celles du point.
+
+def transferer(natural_earth: list[dict[str, Any]], transferts: list[Transfert]) -> list[dict[str, Any]]:
+    """Les entités Natural Earth après les transferts ; celles données ne sont pas modifiées.
+
+    Chaque transfert prend, dans l'entité « de », le polygone qui contient son point et le
+    réunit au contour de l'entité « vers ». Il faut qu'un polygone, et un seul, contienne
+    le point, et que l'entité « de » garde au moins un polygone.
     """
-    meilleures: dict[str, tuple[tuple, Capitale]] = {}
-    for ville in villes:
-        p = ville["properties"]
-        if p["FEATURECLA"] not in CLASSES_CAPITALES:
-            continue
-        rang = (CLASSES_CAPITALES.index(p["FEATURECLA"]), p["CAPALT"] != 0, p["ADM0CAP"] != 1, -(p["POP_MAX"] or 0), p["NAME"])
-        lon, lat = ville["geometry"]["coordinates"][:2]
-        capitale = Capitale(p["NAME"], (round(lon, DECIMALES_ANCRE), round(lat, DECIMALES_ANCRE)), p["FEATURECLA"])
-        if p["ADM0_A3"] not in meilleures or rang < meilleures[p["ADM0_A3"]][0]:
-            meilleures[p["ADM0_A3"]] = (rang, capitale)
-    return {cle: capitale for cle, (_, capitale) in meilleures.items()}
-
-
-def capitale_de(cles: list[str], capitales: Mapping[str, Capitale]) -> Capitale | None:
-    """La capitale de la meilleure classe parmi les codes donnés, dans leur ordre à classe égale."""
-    trouvees = [capitales[c] for c in cles if c in capitales]
-    return min(trouvees, key=lambda c: CLASSES_CAPITALES.index(c.classe), default=None)
+    entites = list(natural_earth)
+    rang = {e["properties"]["ADM0_A3"]: i for i, e in enumerate(entites)}
+    for t in transferts:
+        for code in (t.de, t.vers):
+            if code not in rang:
+                raise ValueError(f"transfert {t.nom} : entité Natural Earth {code} absente")
+        i, j = rang[t.de], rang[t.vers]
+        point = Point(t.point)
+        parties = list(shapely.get_parts(shape(entites[i]["geometry"])))
+        pris = [p for p in parties if p.contains(point)]
+        restes = [p for p in parties if not p.contains(point)]
+        if len(pris) != 1:
+            raise ValueError(f"transfert {t.nom} : {len(pris)} polygones de {t.de} contiennent {t.point}")
+        if not restes:
+            raise ValueError(f"transfert {t.nom} : {t.de} n'aurait plus de contour")
+        entites[i] = {**entites[i], "geometry": mapping(shapely.multipolygons(restes))}
+        reunie = shapely.union_all([shape(entites[j]["geometry"]), pris[0]])
+        entites[j] = {**entites[j], "geometry": mapping(reunie)}
+    return entites
 
 
 # --- Géométrie -----------------------------------------------------------------------
@@ -269,15 +288,32 @@ def plus_grand_polygone(geometrie: BaseGeometry) -> Polygon:
 
 
 def ancre(geometrie: BaseGeometry) -> Ancre:
-    """Pôle d'inaccessibilité du plus grand polygone, en Web Mercator, arrondi."""
+    """Centroïde du plus grand polygone, en Web Mercator, arrondi.
+
+    L'ancre tombe toujours dans le polygone : si le centroïde, une fois arrondi, tombe
+    dehors (forme en croissant ou en U) ou sur le bord, le pôle d'inaccessibilité le
+    remplace, le point du polygone le plus éloigné de ses bords ; si même celui-ci sort
+    du polygone une fois arrondi (bande très fine), il garde plus de décimales.
+    """
     polygone = plus_grand_polygone(geometrie)
     if not _MONDE_MERCATOR.contains(polygone):
         polygone = plus_grand_polygone(polygone.intersection(_MONDE_MERCATOR))
     projete = vers_mercator(polygone)
+    centre = _arrondie(projete.centroid, DECIMALES_ANCRE)
+    if polygone.contains(Point(centre)):
+        return centre
     xmin, ymin, xmax, ymax = projete.bounds
-    point = polylabel(projete, tolerance=max(xmax - xmin, ymax - ymin) / FINESSE_POLYLABEL)
-    lon, lat = depuis_mercator(point.x, point.y)
-    return round(lon, DECIMALES_ANCRE), round(lat, DECIMALES_ANCRE)
+    pole = polylabel(projete, tolerance=max(xmax - xmin, ymax - ymin) / FINESSE_POLYLABEL)
+    for decimales in (DECIMALES_ANCRE, DECIMALES_ANCRE_FINES):
+        candidat = _arrondie(pole, decimales)
+        if polygone.contains(Point(candidat)):
+            return candidat
+    raise ValueError(f"aucune ancre dans le polygone de bornes {polygone.bounds}")
+
+
+def _arrondie(point_mercator: Point, decimales: int) -> Ancre:
+    lon, lat = depuis_mercator(point_mercator.x, point_mercator.y)
+    return round(lon, decimales), round(lat, decimales)
 
 
 def reduire(geometrie: BaseGeometry) -> BaseGeometry:
@@ -291,14 +327,12 @@ def couper_au_sud(geometrie: BaseGeometry, latitude: float) -> BaseGeometry:
     return geometrie.intersection(box(-180, latitude, 180, 90))
 
 
-def _zone_dessinee(zone: str, nom: str, geometrie: BaseGeometry, capitale: Capitale | None = None) -> Entite:
+def _zone_dessinee(zone: str, nom: str, geometrie: BaseGeometry) -> Entite:
     if zone in COUPURES_SUD:
         geometrie = couper_au_sud(geometrie, COUPURES_SUD[zone])
     reduite = reduire(geometrie)
     if reduite.is_empty:
         raise ValueError(f"{zone} ({nom}) : contour vide une fois arrondi")
-    if capitale is not None:
-        return Entite(zone, nom, reduite, capitale.ancre, ANCRE_CAPITALE)
     return Entite(zone, nom, reduite, ancre(reduite), ANCRE_CALCULEE)
 
 
@@ -323,10 +357,10 @@ def construire_entites(
     pays: Mapping[str, Pays],
     secours: Mapping[str, Secours],
     manuelles: Mapping[str, AncreManuelle],
-    capitales: Mapping[str, Capitale] | None = None,
+    transferts: list[Transfert] | None = None,
 ) -> list[Entite]:
     """Les zones triées par identifiant, puis le fond de carte trié par nom."""
-    capitales = capitales or {}
+    natural_earth = transferer(natural_earth, transferts or [])
     etrangeres = [e for e in natural_earth if e["properties"]["SOV_A3"] != SOUVERAINETE_FRANCE]
     par_adm0 = {e["properties"]["ADM0_A3"]: e for e in etrangeres}
     par_iso3: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -344,16 +378,13 @@ def construire_entites(
         if zone in secours or not entites or adm0 & prises:
             continue
         prises |= adm0
-        capitale = capitale_de([p.iso3, *(e["properties"]["ADM0_A3"] for e in entites)], capitales)
         geometrie = shapely.union_all([shape(e["geometry"]) for e in entites])
-        zones.append(_zone_dessinee(zone, p.libelle, geometrie, capitale))
+        zones.append(_zone_dessinee(zone, p.libelle, geometrie))
 
     for zone, s in secours.items():
         if s.adm0_a3 not in par_adm0:
             raise ValueError(f"{zone} : entité Natural Earth {s.adm0_a3} absente ou française")
-        entite = par_adm0[s.adm0_a3]
-        capitale = capitale_de([s.adm0_a3, entite["properties"]["ISO_A3_EH"]], capitales)
-        dessinee = _zone_dessinee(zone, s.nom, shape(entite["geometry"]), capitale)
+        dessinee = _zone_dessinee(zone, s.nom, shape(par_adm0[s.adm0_a3]["geometry"]))
         if s.adm0_a3 in prises:
             dessinee = Entite(zone, s.nom, None, dessinee.ancre, dessinee.source_ancre)
         prises.add(s.adm0_a3)
@@ -387,10 +418,10 @@ def avec_ancre_manuelle(entite: Entite | None, zone: str, manuelle: AncreManuell
 def charger_entites(
     chemin_departements: Path | str,
     chemin_natural_earth: Path | str,
-    chemin_villes: Path | str,
     chemin_pays: Path | str,
     chemin_secours: Path | str,
     chemin_ancres: Path | str,
+    chemin_transferts: Path | str,
 ) -> list[Entite]:
     return construire_entites(
         lire_geojson(chemin_departements),
@@ -398,7 +429,7 @@ def charger_entites(
         lire_pays(chemin_pays),
         lire_secours(chemin_secours),
         lire_ancres_manuelles(chemin_ancres),
-        lire_capitales(lire_geojson(chemin_villes)),
+        lire_transferts(chemin_transferts),
     )
 
 

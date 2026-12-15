@@ -3,4 +3,6 @@ COM:984,69.13,-49.32,Terres australes et antarctiques françaises,"Centre de la 
 PAYS:99133,-5.35,36.14,Territoires britanniques en Méditerranée,"Gibraltar, absent de Natural Earth au 1:50m",verifie
 PAYS:99432,-66.13,18.44,Territoires des États-Unis en Amérique,"Regroupement sans ISO3, sans contour : ancre à San Juan (Porto Rico, Natural Earth)",verifie
 PAYS:99425,-64.62,18.43,Territoires britanniques dans les Antilles et Bermudes,"Regroupement sans ISO3, sans contour : ancre à Road Town (îles Vierges britanniques)",verifie
-PAYS:99261,35.2062,31.9029,Palestine,"Ramallah (Natural Earth), siège de l'Autorité palestinienne, plutôt que Gaza, que donnerait la règle des capitales",verifie
+PAYS:99261,35.2062,31.9029,Palestine,"Ramallah (Natural Earth), siège de l'Autorité palestinienne",verifie
+DEP:20,8.7283,41.9271,Corse (avant 1976),"Ancien département de la Corse (code 20990), ni 2A ni 2B, sans contour : ancre à Ajaccio (Natural Earth)",verifie
+PAYS:99505,-157.8583,21.3034,Territoires des États-Unis en Océanie,"Regroupement sans ISO3, sans contour, qui reçoit aussi Hawaï (99504) : ancre à Honolulu (Natural Earth)",verifie

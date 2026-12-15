@@ -168,7 +168,11 @@ def test_toutes_les_zones_du_mois_ont_une_ancre(table: pd.DataFrame) -> None:
     if not all(chemin.exists() for chemin in sources):
         pytest.skip("contours absents de data/raw/contours/")
     entites = charger_entites(
-        *sources, REF / "v_pays_territoire_2026.csv", REF / "secours_natural_earth.csv", REF / "ancres_manuelles.csv"
+        *sources,
+        REF / "v_pays_territoire_2026.csv",
+        REF / "secours_natural_earth.csv",
+        REF / "ancres_manuelles.csv",
+        REF / "transferts_natural_earth.csv",
     )
     zones = (set(table["zone_naissance"]) | set(table["zone_deces"])) - {"INCONNU", "PAYS:INCONNU"}
     ancrees = {e.zone for e in entites if e.zone is not None and e.ancre is not None}

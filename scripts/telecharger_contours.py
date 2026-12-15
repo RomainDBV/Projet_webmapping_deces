@@ -1,8 +1,7 @@
 """Télécharge les sources des contours dans data/raw/contours/ et vérifie leur empreinte.
 
 - départements et collectivités : Contours administratifs d'Etalab, 1 000 m (ODbL) ;
-- pays : Natural Earth, admin 0 countries au 1:50m, version 5.1.2 (domaine public) ;
-- capitales : Natural Earth, populated places au 1:50m, version 5.1.2 (domaine public).
+- pays : Natural Earth, admin 0 countries au 1:50m, version 5.1.2 (domaine public).
 
 Un fichier déjà présent et conforme n'est pas retéléchargé. Une empreinte inattendue
 arrête le script sans rien écrire : la source a changé, il faut la vérifier puis mettre

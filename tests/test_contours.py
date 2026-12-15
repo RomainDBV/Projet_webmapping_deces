@@ -17,18 +17,16 @@ from shapely.geometry import MultiPolygon, Point, Polygon, box, mapping, shape
 
 from pipeline.contours import (
     ANCRE_CALCULEE,
-    ANCRE_CAPITALE,
     ANCRE_MANUELLE,
     SOURCE_DEPARTEMENTS,
     SOURCE_PAYS,
-    SOURCE_VILLES,
+    SOURCES as SOURCES_CONTOURS,
     AncreManuelle,
-    Capitale,
     Entite,
     Secours,
+    Transfert,
     ancre,
     avec_ancre_manuelle,
-    capitale_de,
     charger_entites,
     construire_entites,
     couper_au_sud,
@@ -36,10 +34,11 @@ from pipeline.contours import (
     ecrire_zones,
     empreinte,
     lire_ancres_manuelles,
-    lire_capitales,
     lire_secours,
+    lire_transferts,
     plus_grand_polygone,
     reduire,
+    transferer,
     vers_geojson,
     vers_mercator,
 )
@@ -56,9 +55,31 @@ SOURCES = RACINE / "data" / "raw" / "contours"
 U = Polygon([(0, 0), (10, 0), (10, 10), (8, 10), (8, 2), (2, 2), (2, 10), (0, 10)])
 
 
+def test_l_ancre_est_le_centroide_en_web_mercator() -> None:
+    assert ancre(box(-10, -10, 10, 10)) == (0.0, 0.0)
+    # plus haut, Web Mercator étire le nord : le centroïde y monte au-dessus du milieu en degrés
+    lon, lat = ancre(box(0, 40, 10, 60))
+    assert lon == 5.0 and 50 < lat < 52
+    centre = vers_mercator(box(0, 40, 10, 60)).centroid
+    assert (lon, lat) == tuple(round(c, 4) for c in depuis_mercator(centre.x, centre.y))
+
+
 def test_le_centroide_d_un_u_tombe_dehors_mais_pas_l_ancre() -> None:
     assert not U.contains(U.centroid)
     assert U.contains(Point(ancre(U)))
+
+
+def test_le_centroide_dans_un_trou_est_remplace() -> None:
+    anneau = box(0, 0, 10, 10).difference(box(3, 3, 7, 7))
+    assert not anneau.contains(anneau.centroid)
+    assert anneau.contains(Point(ancre(anneau)))
+
+
+def test_l_ancre_arrondie_reste_dans_le_polygone() -> None:
+    # bande de 0,00008° de large : son centroïde arrondi à 4 décimales tomberait sur le bord
+    bande = Polygon([(0, 0.00001), (1, 0.00001), (1, 0.00009), (0, 0.00009)])
+    assert not bande.contains(Point(round(bande.centroid.x, 4), round(bande.centroid.y, 4)))
+    assert bande.contains(Point(ancre(bande)))
 
 
 def test_aller_retour_web_mercator() -> None:
@@ -167,6 +188,31 @@ def test_ancre_manuelle_d_une_collectivite(tmp_path: Path) -> None:
     assert lire_ancres_manuelles(chemin) == {"COM:984": AncreManuelle((69.13, -49.32), "Kerguelen")}
 
 
+ENTETE_TRANSFERTS = "de,vers,longitude,latitude,nom,motif,statut"
+
+
+def test_lire_transferts(tmp_path: Path) -> None:
+    chemin = _csv(tmp_path / "t.csv", [ENTETE_TRANSFERTS, "RUS,UKR,34.1,44.95,Crimée,raison,verifie"])
+    assert lire_transferts(chemin) == [Transfert("RUS", "UKR", (34.1, 44.95), "Crimée")]
+
+
+@pytest.mark.parametrize(
+    "lignes",
+    [
+        ["de,vers,lon,lat,nom,motif,statut", "RUS,UKR,34.1,44.95,Crimée,raison,verifie"],
+        [ENTETE_TRANSFERTS, "RU,UKR,34.1,44.95,Crimée,raison,verifie"],
+        [ENTETE_TRANSFERTS, "RUS,RUS,34.1,44.95,Crimée,raison,verifie"],
+        [ENTETE_TRANSFERTS, "RUS,UKR,est,44.95,Crimée,raison,verifie"],
+        [ENTETE_TRANSFERTS, "RUS,UKR,34.1,95,Crimée,raison,verifie"],
+        [ENTETE_TRANSFERTS, "RUS,UKR,34.1,44.95,Crimée,raison,"],
+    ],
+    ids=["entete", "adm0", "meme_entite", "nombre", "latitude", "statut"],
+)
+def test_transfert_mal_forme(tmp_path: Path, lignes: list[str]) -> None:
+    with pytest.raises(ValueError):
+        lire_transferts(_csv(tmp_path / "t.csv", lignes))
+
+
 def test_couper_au_sud() -> None:
     coupee = couper_au_sud(MultiPolygon([box(68, -50, 70, -48), box(136, -85, 142, -66), box(40, -23, 41, -22)]), -60)
     assert coupee.equals(MultiPolygon([box(68, -50, 70, -48), box(40, -23, 41, -22)]))
@@ -229,27 +275,9 @@ MANUELLES = {
 }
 
 
-def _ville(nom: str, adm0: str, classe: str, lon: float, lat: float, capalt: int = 0, adm0cap: int = 1, pop: int = 1000) -> dict:
-    proprietes = {"NAME": nom, "ADM0_A3": adm0, "FEATURECLA": classe, "CAPALT": capalt, "ADM0CAP": adm0cap, "POP_MAX": pop}
-    return {"type": "Feature", "properties": proprietes, "geometry": {"type": "Point", "coordinates": [lon, lat]}}
-
-
-CAPITALE, REGION, ALT = "Admin-0 capital", "Admin-0 region capital", "Admin-0 capital alt"
-VILLES = [
-    _ville("Ville A", "AAA", CAPITALE, 12.0, 12.0),
-    _ville("Madrid", "ESP", CAPITALE, -3.7038, 40.4168),
-    _ville("Pristina", "KOS", CAPITALE, 20.5, 42.6),
-    _ville("Séoul", "KOR", CAPITALE, 127.0, 37.5),
-    _ville("Paris", "FRA", CAPITALE, 2.3522, 48.8566),
-    _ville("Nuuk", "GRL", REGION, -51.7216, 64.1836, adm0cap=0),
-    _ville("Sisimiut", "GRL", "Populated place", -53.67, 66.94, adm0cap=0),
-    _ville("Juba", "SSD", CAPITALE, 31.58, 4.83, adm0cap=0),
-]
-
-
 @pytest.fixture(scope="module")
 def fabriquees() -> list[Entite]:
-    return construire_entites(DEPARTEMENTS, NATURAL_EARTH, PAYS, SECOURS, MANUELLES, lire_capitales(VILLES))
+    return construire_entites(DEPARTEMENTS, NATURAL_EARTH, PAYS, SECOURS, MANUELLES)
 
 
 def _par_zone(entites: list[Entite]) -> dict[str, Entite]:
@@ -274,74 +302,84 @@ def test_zones_construites(fabriquees: list[Entite]) -> None:
     ]
 
 
-# --- Capitales --------------------------------------------------------------------------
+# --- Ancres calculées : centroïdes -------------------------------------------------------
 
 
-def test_capitale_d_etat_avant_capitale_de_territoire() -> None:
-    villes = [_ville("Région", "XXX", REGION, 1, 1, pop=10**7), _ville("Capitale", "XXX", CAPITALE, 2, 2)]
-    assert lire_capitales(villes)["XXX"] == Capitale("Capitale", (2, 2), CAPITALE)
+def test_un_pays_prend_son_centroide(fabriquees: list[Entite]) -> None:
+    zones = _par_zone(fabriquees)
+    assert (zones["PAYS:99001"].ancre, zones["PAYS:99001"].source_ancre) == (ancre(box(10, 10, 20, 20)), ANCRE_CALCULEE)
+    assert zones["PAYS:99001"].ancre[0] == 15.0
+    for zone in ("PAYS:99134", "PAYS:99430", "PAYS:99349"):
+        assert zones[zone].ancre == ancre(zones[zone].geometrie)
+
+
+def test_les_zones_francaises_prennent_leur_centroide(fabriquees: list[Entite]) -> None:
+    rhone = _par_zone(fabriquees)["DEP:69"]
+    assert rhone.source_ancre == ANCRE_CALCULEE
+    assert rhone.ancre == ancre(rhone.geometrie) == (4.7, rhone.ancre[1])
+    assert rhone.geometrie.contains(Point(rhone.ancre))
+
+
+def test_secours_prend_le_centroide_de_son_entite(fabriquees: list[Entite]) -> None:
+    zones = _par_zone(fabriquees)
+    assert zones["PAYS:99157"].ancre == ancre(box(20, 42, 21, 43))
+    assert zones["PAYS:99237"].ancre == zones["PAYS:99239"].ancre == ancre(box(126, 34, 129, 38))
+
+
+def test_l_ancre_manuelle_passe_avant_le_centroide() -> None:
+    manuelles = {"PAYS:99134": AncreManuelle((-4.0, 41.0), "Espagne")}
+    espagne = _par_zone(construire_entites([], NATURAL_EARTH, PAYS, {}, manuelles))["PAYS:99134"]
+    assert (espagne.ancre, espagne.source_ancre) == ((-4.0, 41.0), ANCRE_MANUELLE)
+
+
+# --- Transferts : un polygone passe d'une entité Natural Earth à une autre ---------------
+
+PRESQU_ILE = box(33, 44.5, 36, 46)  # touche le continent de U sur son bord nord
+CONTINENT_R = box(37, 45, 60, 60)
+CONTINENT_U = box(22, 46, 37, 52)
+RUSSIE_UKRAINE = [
+    _pays_ne("RRR", "RRR", "Pays R", MultiPolygon([CONTINENT_R, PRESQU_ILE])),
+    _pays_ne("UUU", "UUU", "Pays U", CONTINENT_U),
+]
+CRIMEE = Transfert("RRR", "UUU", (34.1, 44.95), "Presqu'île")
+
+
+def test_transferer_deplace_le_polygone() -> None:
+    r, u = transferer(RUSSIE_UKRAINE, [CRIMEE])
+    assert shape(r["geometry"]).equals(CONTINENT_R)
+    assert shape(u["geometry"]).equals(CONTINENT_U.union(PRESQU_ILE))
+    assert not shape(r["geometry"]).contains(Point(34.1, 44.95))
+    assert shape(u["geometry"]).contains(Point(34.1, 44.95))
+    assert r["properties"] == RUSSIE_UKRAINE[0]["properties"]
+
+
+def test_transferer_ne_modifie_pas_les_entites_donnees() -> None:
+    avant = json.dumps(RUSSIE_UKRAINE)
+    transferer(RUSSIE_UKRAINE, [CRIMEE])
+    assert json.dumps(RUSSIE_UKRAINE) == avant
+    assert transferer(RUSSIE_UKRAINE, []) == RUSSIE_UKRAINE
 
 
 @pytest.mark.parametrize(
-    "villes, attendue",
+    "transfert, message",
     [
-        ([_ville("Yamoussoukro", "CIV", CAPITALE, -5.27, 6.82, capalt=1), _ville("Abidjan", "CIV", CAPITALE, -4.02, 5.32)], "Abidjan"),
-        ([_ville("Rangoun", "MMR", CAPITALE, 96.2, 16.8, adm0cap=0, pop=10**7), _ville("Naypyidaw", "MMR", CAPITALE, 96.1, 19.8)], "Naypyidaw"),
-        ([_ville("Sucre", "BOL", CAPITALE, -65.26, -19.04, pop=224_838), _ville("La Paz", "BOL", CAPITALE, -68.15, -16.5, pop=1_590_000)], "La Paz"),
+        (Transfert("RRR", "UUU", (0.0, 0.0), "Nulle part"), "0 polygones"),
+        (Transfert("XXX", "UUU", (34.1, 44.95), "Absente"), "XXX"),
+        (Transfert("RRR", "XXX", (34.1, 44.95), "Absente"), "XXX"),
+        (Transfert("UUU", "RRR", (30.0, 50.0), "Tout"), "plus de contour"),
     ],
-    ids=["capitale_principale", "adm0cap", "population"],
+    ids=["point_hors_de", "de_absente", "vers_absente", "entite_videe"],
 )
-def test_choix_entre_plusieurs_capitales(villes: list[dict], attendue: str) -> None:
-    assert next(iter(lire_capitales(villes).values())).nom == attendue
-    assert lire_capitales(list(reversed(villes))) == lire_capitales(villes)
+def test_transfert_impossible(transfert: Transfert, message: str) -> None:
+    with pytest.raises(ValueError, match=message):
+        transferer(RUSSIE_UKRAINE, [transfert])
 
 
-def test_les_autres_lieux_ne_sont_pas_des_capitales() -> None:
-    villes = [_ville("Sisimiut", "GRL", "Populated place", 0, 0), _ville("Lyon", "FRA", "Admin-1 capital", 0, 0), _ville("Bir Lehlou", "SAH", ALT, 0, 0)]
-    assert lire_capitales(villes) == {}
-
-
-def test_capitale_arrondie_depuis_le_point() -> None:
-    assert lire_capitales([_ville("Alger", "DZA", CAPITALE, 3.04860712, 36.76501129)])["DZA"].ancre == (3.0486, 36.765)
-
-
-def test_capitale_de_preferer_la_classe_puis_l_ordre_des_codes() -> None:
-    capitales = {"A": Capitale("a", (0, 0), REGION), "B": Capitale("b", (1, 1), CAPITALE), "C": Capitale("c", (2, 2), CAPITALE)}
-    assert capitale_de(["A", "B", "C"], capitales).nom == "b"
-    assert capitale_de(["C", "B"], capitales).nom == "c"
-    assert capitale_de(["X", None], capitales) is None
-
-
-def test_un_pays_prend_sa_capitale(fabriquees: list[Entite]) -> None:
-    zones = _par_zone(fabriquees)
-    assert (zones["PAYS:99001"].ancre, zones["PAYS:99001"].source_ancre) == ((12.0, 12.0), ANCRE_CAPITALE)
-    assert zones["PAYS:99134"].ancre == (-3.7038, 40.4168)
-    assert zones["PAYS:99430"].ancre == (-51.7216, 64.1836)  # capitale de territoire
-    assert zones["PAYS:99349"].ancre == (31.58, 4.83)  # trouvée sous l'ISO3, pas sous l'ADM0_A3
-
-
-def test_sans_capitale_l_ancre_est_calculee(fabriquees: list[Entite]) -> None:
-    b = _par_zone(fabriquees)["PAYS:99002"]
-    assert b.source_ancre == ANCRE_CALCULEE
-    assert box(30, 0, 40, 10).contains(Point(b.ancre))
-
-
-def test_les_zones_francaises_gardent_polylabel(fabriquees: list[Entite]) -> None:
-    rhone = _par_zone(fabriquees)["DEP:69"]
-    assert rhone.source_ancre == ANCRE_CALCULEE
-    assert rhone.ancre == ancre(rhone.geometrie)
-
-
-def test_secours_prend_la_capitale(fabriquees: list[Entite]) -> None:
-    zones = _par_zone(fabriquees)
-    assert zones["PAYS:99157"].ancre == (20.5, 42.6)
-    assert zones["PAYS:99237"].ancre == zones["PAYS:99239"].ancre == (127.0, 37.5)
-
-
-def test_l_ancre_manuelle_passe_avant_la_capitale() -> None:
-    manuelles = {"PAYS:99134": AncreManuelle((-4.0, 41.0), "Espagne")}
-    espagne = _par_zone(construire_entites([], NATURAL_EARTH, PAYS, {}, manuelles, lire_capitales(VILLES)))["PAYS:99134"]
-    assert (espagne.ancre, espagne.source_ancre) == ((-4.0, 41.0), ANCRE_MANUELLE)
+def test_le_transfert_change_les_contours_des_zones() -> None:
+    pays = {"99123": Pays("99123", "Pays R", "RRR", None), "99155": Pays("99155", "Pays U", "UUU", None)}
+    zones = _par_zone(construire_entites([], RUSSIE_UKRAINE, pays, {}, {}, [CRIMEE]))
+    assert zones["PAYS:99155"].geometrie.contains(Point(34.1, 44.95))
+    assert not zones["PAYS:99123"].geometrie.contains(Point(34.1, 44.95))
 
 
 def test_le_fond_vient_apres_les_zones(fabriquees: list[Entite]) -> None:
@@ -488,13 +526,15 @@ def test_table_de_secours_reelle() -> None:
 
 def test_ancres_manuelles_reelles() -> None:
     ancres = lire_ancres_manuelles(REF / "ancres_manuelles.csv")
-    assert set(ancres) == {"COM:984", "PAYS:99133", "PAYS:99261", "PAYS:99425", "PAYS:99432"}
+    assert set(ancres) == {"COM:984", "DEP:20", "PAYS:99133", "PAYS:99261", "PAYS:99425", "PAYS:99432", "PAYS:99505"}
     assert ancres["COM:984"].ancre == (69.13, -49.32)  # Kerguelen
     lon, lat = ancres["PAYS:99425"].ancre
     assert -90 < lon < -59 and 10 < lat < 33  # Caraïbes et Bermudes
     assert ancres["PAYS:99133"].ancre == (-5.35, 36.14)  # Gibraltar
     assert ancres["PAYS:99261"].ancre == (35.2062, 31.9029)  # Ramallah
     assert ancres["PAYS:99432"].ancre == (-66.13, 18.44)  # San Juan (Porto Rico)
+    assert ancres["PAYS:99505"].ancre == (-157.8583, 21.3034)  # Honolulu
+    assert ancres["DEP:20"].ancre == (8.7283, 41.9271)  # Ajaccio
 
 
 def test_statuts_des_tables_reelles() -> None:
@@ -510,7 +550,9 @@ def test_statuts_des_tables_reelles() -> None:
         "PAYS:99133": "verifie",
         "PAYS:99261": "verifie",
         "PAYS:99432": "verifie",
+        "PAYS:99505": "verifie",
         "COM:984": "verifie",
+        "DEP:20": "verifie",
     }
 
 
@@ -521,19 +563,29 @@ def test_pourquoi_ces_zones_sont_en_secours_ou_en_ancre_manuelle() -> None:
     assert pays["99239"].iso3 == "KOR"
     assert pays["99425"].iso3 is None
     assert pays["99432"].iso3 is None  # territoires des États-Unis en Amérique
+    assert pays["99505"].iso3 is None  # territoires des États-Unis en Océanie, Hawaï (99504) compris
     assert pays["99133"].iso3 == "GIB"
-    assert pays["99261"].iso3 == "PSE"  # Palestine : Ramallah plutôt que Gaza, que donne la règle des capitales
+    assert pays["99261"].iso3 == "PSE"  # Palestine : ancre à Ramallah, décision de Romain
+
+
+def test_transferts_reels() -> None:
+    assert lire_transferts(REF / "transferts_natural_earth.csv") == [Transfert("RUS", "UKR", (34.1, 44.95), "Crimée")]
+    with open(REF / "transferts_natural_earth.csv", encoding="utf-8", newline="") as fichier:
+        assert {ligne["statut"] for ligne in csv.DictReader(fichier)} == {"verifie"}
 
 
 # --- Sources réelles ------------------------------------------------------------------
 
 DEPARTEMENTS_REELS = SOURCES / SOURCE_DEPARTEMENTS.fichier
 PAYS_REELS = SOURCES / SOURCE_PAYS.fichier
-VILLES_REELLES = SOURCES / SOURCE_VILLES.fichier
 sources_reelles = pytest.mark.skipif(
-    not (DEPARTEMENTS_REELS.exists() and PAYS_REELS.exists() and VILLES_REELLES.exists()),
+    not (DEPARTEMENTS_REELS.exists() and PAYS_REELS.exists()),
     reason="contours absents de data/raw/contours/ : python scripts/telecharger_contours.py",
 )
+
+
+def test_deux_sources_seulement() -> None:
+    assert SOURCES_CONTOURS == (SOURCE_DEPARTEMENTS, SOURCE_PAYS)  # plus de capitales
 
 
 @pytest.fixture(scope="module")
@@ -541,41 +593,37 @@ def reelles() -> list[Entite]:
     return charger_entites(
         DEPARTEMENTS_REELS,
         PAYS_REELS,
-        VILLES_REELLES,
         REF / "v_pays_territoire_2026.csv",
         REF / "secours_natural_earth.csv",
         REF / "ancres_manuelles.csv",
+        REF / "transferts_natural_earth.csv",
     )
-
-
-@pytest.fixture(scope="module")
-def capitales_reelles() -> dict:
-    return lire_capitales(json.loads(VILLES_REELLES.read_text(encoding="utf-8"))["features"])
 
 
 @sources_reelles
 def test_sources_figees() -> None:
     assert empreinte(DEPARTEMENTS_REELS) == SOURCE_DEPARTEMENTS.sha256
     assert empreinte(PAYS_REELS) == SOURCE_PAYS.sha256
-    assert empreinte(VILLES_REELLES) == SOURCE_VILLES.sha256
 
 
 @sources_reelles
 def test_zones_francaises_reelles(reelles: list[Entite]) -> None:
     francaises = {e.zone for e in reelles if e.zone and not e.zone.startswith("PAYS:")}
     _, _, departements = lire_communes(REF / "communes.json")
-    assert francaises == {zone_du_departement(d) for d in departements}
-    assert len(francaises) == 109
+    # plus la Corse d'avant 1976 (DEP:20), zone sans contour ancrée à Ajaccio
+    assert francaises == {zone_du_departement(d) for d in departements} | {"DEP:20"}
+    assert len(francaises) == 110
+    corse = _par_zone(reelles)["DEP:20"]
+    assert corse.geometrie is None and corse.ancre == (8.7283, 41.9271)
     assert sum(z.startswith("COM:") for z in francaises) == 8
 
 
 @sources_reelles
 def test_chaque_ancre_est_dans_son_contour(reelles: list[Entite]) -> None:
-    """Ancres calculées et manuelles dedans ; une capitale côtière peut tomber juste hors du trait 1:50m."""
+    """Centroïdes (ou leurs remplaçants) et ancres manuelles : tous dans le contour de leur zone."""
     avec_contour = [e for e in reelles if e.zone and e.geometrie is not None]
-    dehors = [e.zone for e in avec_contour if e.source_ancre != ANCRE_CAPITALE and not e.geometrie.contains(Point(e.ancre))]
-    loin = [e.zone for e in avec_contour if e.source_ancre == ANCRE_CAPITALE and e.geometrie.distance(Point(e.ancre)) > 0.1]
-    assert dehors == [] and loin == []
+    assert len(avec_contour) > 300
+    assert [e.zone for e in avec_contour if not e.geometrie.contains(Point(e.ancre))] == []
 
 
 @sources_reelles
@@ -617,6 +665,7 @@ def test_kosovo_coree_antilles_gibraltar(reelles: list[Entite]) -> None:
     assert zones["PAYS:99425"].geometrie is None and zones["PAYS:99425"].ancre == (-64.62, 18.43)
     assert zones["PAYS:99432"].geometrie is None and zones["PAYS:99432"].ancre == (-66.13, 18.44)
     assert zones["PAYS:99133"].geometrie is None and zones["PAYS:99133"].ancre == (-5.35, 36.14)
+    assert zones["PAYS:99505"].geometrie is None and zones["PAYS:99505"].ancre == (-157.8583, 21.3034)
 
 
 def _code(iso3: str) -> str:
@@ -627,56 +676,60 @@ def _code(iso3: str) -> str:
 
 @sources_reelles
 @pytest.mark.parametrize(
-    "iso3, ancre_attendue",
+    "iso3, ouest, sud, est, nord",
     [
-        ("DZA", (3.0486, 36.765)),  # Alger
-        ("BOL", (-68.1519, -16.496)),  # La Paz plutôt que Sucre
-        ("ZAF", (28.2275, -25.705)),  # Pretoria
-        ("CIV", (-4.0202, 5.3231)),  # Abidjan plutôt que Yamoussoukro
-        ("SSD", (31.58, 4.83)),  # Juba, sous l'ISO3 SSD (ADM0_A3 SDS)
-        ("ABW", (-70.0255, 12.5215)),  # Oranjestad, capitale de territoire
+        ("DZA", 0.5, 26.0, 4.5, 31.0),  # au cœur du Sahara, plus Alger
+        ("BRA", -56.0, -14.0, -48.0, -6.0),
+        ("USA", -102.0, 36.0, -94.0, 42.0),  # le centre des 48 États, pas l'Alaska
+        ("CHL", -73.5, -45.0, -68.0, -20.0),  # pays étroit : l'ancre reste au Chili
+        ("HRV", 13.5, 42.4, 19.5, 46.6),  # croissant : centroïde en Bosnie, remplacé
+        ("VNM", 102.0, 8.5, 110.0, 23.5),  # forme en S
     ],
 )
-def test_capitales_reelles(reelles: list[Entite], iso3: str, ancre_attendue: tuple[float, float]) -> None:
+def test_centroides_reels(reelles: list[Entite], iso3: str, ouest: float, sud: float, est: float, nord: float) -> None:
     zone = _par_zone(reelles)[f"PAYS:{_code(iso3)}"]
-    assert zone.source_ancre == ANCRE_CAPITALE
-    assert zone.ancre == pytest.approx(ancre_attendue, abs=1e-3)
+    lon, lat = zone.ancre
+    assert zone.source_ancre == ANCRE_CALCULEE
+    assert ouest < lon < est and sud < lat < nord
+    assert zone.geometrie.contains(Point(zone.ancre))
 
 
 @sources_reelles
-def test_palestine_a_ramallah(reelles: list[Entite], capitales_reelles: dict) -> None:
-    # La règle des capitales donnerait Gaza (la plus peuplée des deux capitales de territoire) ;
+def test_palestine_a_ramallah(reelles: list[Entite]) -> None:
     # Romain a choisi Ramallah, par une ancre manuelle, qui tombe dans le contour de la Cisjordanie.
-    assert capitale_de(["PSE", "PSX"], capitales_reelles).nom == "Gaza City"
     palestine = _par_zone(reelles)["PAYS:99261"]
     assert (palestine.ancre, palestine.source_ancre) == ((35.2062, 31.9029), ANCRE_MANUELLE)
     assert palestine.geometrie.contains(Point(palestine.ancre))
 
 
 @sources_reelles
-def test_pays_sans_capitale(reelles: list[Entite]) -> None:
-    calculees = sorted(e.zone for e in reelles if e.zone and e.zone.startswith("PAYS:") and e.source_ancre == ANCRE_CALCULEE)
-    assert calculees == [
-        "PAYS:99158",  # Féroé
-        "PAYS:99306",  # Sainte-Hélène et dépendances
-        "PAYS:99308",  # Territoire britannique de l'océan Indien
-        "PAYS:99389",  # Sahara occidental : sa capitale n'est qu'une « capital alt »
-        "PAYS:99445",  # Saint-Martin, partie néerlandaise
-        "PAYS:99503",  # Pitcairn
-        "PAYS:99507",  # Nauru
-        "PAYS:99520",  # Cook
-        "PAYS:99521",  # Niue
-        "PAYS:99699",  # Antarctique
-    ]
+def test_toutes_les_autres_ancres_sont_calculees(reelles: list[Entite]) -> None:
+    manuelles = lire_ancres_manuelles(REF / "ancres_manuelles.csv")
+    for e in reelles:
+        if e.zone is None or e.zone in manuelles:
+            continue
+        if e.geometrie is None:  # Corée d'avant la partition : l'ancre de la Corée du Sud
+            assert e.zone == "PAYS:99237" and e.ancre == _par_zone(reelles)["PAYS:99239"].ancre
+        else:
+            assert (e.zone, e.source_ancre, e.ancre) == (e.zone, ANCRE_CALCULEE, ancre(e.geometrie))
 
 
 @sources_reelles
-def test_zones_francaises_reelles_gardent_polylabel(reelles: list[Entite]) -> None:
+def test_zones_francaises_reelles_prennent_leur_centroide(reelles: list[Entite]) -> None:
     francaises = [e for e in reelles if e.zone and not e.zone.startswith("PAYS:")]
-    assert {e.zone for e in francaises if e.source_ancre == ANCRE_MANUELLE} == {"COM:984"}
-    for e in francaises:
-        if e.source_ancre != ANCRE_MANUELLE:
-            assert (e.zone, e.source_ancre, e.ancre) == (e.zone, ANCRE_CALCULEE, ancre(e.geometrie))
+    assert {e.zone for e in francaises if e.source_ancre == ANCRE_MANUELLE} == {"COM:984", "DEP:20"}
+    paris = _par_zone(reelles)["DEP:75"]
+    assert paris.ancre == pytest.approx((2.34, 48.86), abs=0.03)
+
+
+@sources_reelles
+def test_crimee_en_ukraine(reelles: list[Entite]) -> None:
+    zones = _par_zone(reelles)
+    ukraine, russie = zones["PAYS:99155"], zones["PAYS:99123"]
+    for ville in [(34.10, 44.95), (33.52, 44.60), (36.47, 45.35)]:  # Simferopol, Sébastopol, Kertch
+        assert ukraine.geometrie.contains(Point(ville))
+        assert not russie.geometrie.contains(Point(ville))
+    assert russie.geometrie.contains(Point(37.62, 55.75))  # Moscou
 
 
 @sources_reelles
@@ -714,7 +767,6 @@ def test_pays_sans_zone(reelles: list[Entite]) -> None:
         "99443",  # …Bonaire, Saint-Eustache et Saba, absents du 1:50m
         "99446",
         "99447",
-        "99505",
         "99519",
         "99522",
     ]

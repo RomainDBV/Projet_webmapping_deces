@@ -41,6 +41,7 @@ MAILLE = (1, 1)
 TABLE_PAYS = RACINE / "data" / "ref" / "v_pays_territoire_2026.csv"
 SECOURS = RACINE / "data" / "ref" / "secours_natural_earth.csv"
 ANCRES = RACINE / "data" / "ref" / "ancres_manuelles.csv"
+TRANSFERTS = RACINE / "data" / "ref" / "transferts_natural_earth.csv"
 CONTOURS = RACINE / "data" / "raw" / "contours"
 ZONES = RACINE / "web" / "data" / "zones.geojson"
 BRUTS = RACINE / "data" / "raw"
@@ -211,6 +212,7 @@ def contours(
     chemin_pays: Path | str = TABLE_PAYS,
     chemin_secours: Path | str = SECOURS,
     chemin_ancres: Path | str = ANCRES,
+    chemin_transferts: Path | str = TRANSFERTS,
 ) -> list[Entite]:
     """Vérifie l'empreinte des sources, construit les zones et écrit le GeoJSON du site."""
     chemins = [Path(dossier_sources) / source.fichier for source in SOURCES]
@@ -218,7 +220,7 @@ def contours(
         if not chemin.exists():
             raise FileNotFoundError(f"{chemin} absent : lancer d'abord python scripts/telecharger_contours.py")
         verifier_source(chemin, source)
-    entites = charger_entites(*chemins, chemin_pays, chemin_secours, chemin_ancres)
+    entites = charger_entites(*chemins, chemin_pays, chemin_secours, chemin_ancres, chemin_transferts)
     ecrire_zones(entites, chemin_sortie)
     return entites
 

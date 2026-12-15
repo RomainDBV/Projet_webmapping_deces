@@ -196,7 +196,7 @@ def test_lecture_en_remontant(serveur: str, tmp_path: Path) -> None:
     assert _simple(_texte(dom, "date")) == _mois(min(p[2] for p in morts))
     total = sum(p[5] for p in morts)
     assert f"0 en vie, 0 mortes, {_nombre(total)} pas encore nées" in _simple(_texte(dom, "compteurs"))
-    assert "par lieu de naissance" in _texte(dom, "legende")
+    assert "pas encore nées, à leur lieu de naissance" in _simple(_texte(dom, "legende"))
 
 
 @avec_navigateur
@@ -220,3 +220,23 @@ def test_seuil_de_la_vue_d_ensemble(serveur: str, tmp_path: Path) -> None:
     assert _simple(_texte(dom, "valeur-seuil")) == "50"
     nombre = _simple(_texte(dom, "nombre-arcs"))
     assert nombre == f"{_nombre(au_dessus)} arcs tracés sur {_nombre(len(flux))} flux entre zones différentes."
+    # Encart : le nombre de personnes en grand, puis les repères
+    personnes = sum(p[5] for p in export["paquets"])
+    resume = _simple(_texte(dom, "resume"))
+    assert resume.startswith(f"Vue d'ensemble {_nombre(personnes)} personnes")
+    nees_hors_de_france = sum(p[5] for p in export["paquets"] if export["zones"][p[0]].startswith("PAYS:"))
+    assert f"{_nombre(nees_hors_de_france)} nées hors de France" in resume
+    # Étiquettes des plus gros cercles : quelques-unes, jamais plus de 12
+    assert 1 <= len(re.findall(r'class="etiquette"', dom)) <= 12
+
+
+@avec_navigateur
+@avec_donnees
+def test_tableau_triable(serveur: str, tmp_path: Path) -> None:
+    dom = _dom(f"{serveur}/web/index.html#mode=nes_ici&zone=DEP:75", tmp_path)
+    entete = re.search(r'id="tableau".*?<thead>(.*?)</thead>', dom, re.S).group(1)
+    assert len(re.findall(r'data-tri="(naissance|deces|poids)"', entete)) == 3
+    assert re.search(r'aria-sort="descending"[^>]*>\s*<button[^>]*data-tri="poids"', entete)
+    corps = re.search(r'id="tableau".*?<tbody>(.*?)</tbody>', dom, re.S).group(1)
+    nombres = [int(re.sub(r"\D", "", n)) for n in re.findall(r'<td class="nombre">([^<]*)</td>', corps)]
+    assert nombres == sorted(nombres, reverse=True) and len(nombres) > 10

@@ -124,7 +124,7 @@ def test_regle_3_outre_mer(referentiel: Referentiel, code: str, zone: str) -> No
         ("98799", Lieu("COM:987", "prefixe")),
         ("98299", Lieu("INCONNU", "inconnu")),  # 982 n'est ni un département ni une collectivité
         ("97999", Lieu("INCONNU", "inconnu")),
-        ("20999", Lieu("INCONNU", "inconnu")),  # Corse d'avant 1976, code absent des anciens codes
+        ("20999", Lieu("INCONNU", "inconnu")),  # 20 n'est plus un département : seul 20990 a une ligne
         ("", Lieu("INCONNU", "inconnu")),
     ],
 )
@@ -241,6 +241,13 @@ def test_terres_australes_par_le_prefixe(referentiel: Referentiel) -> None:
         ("99320", "PAYS:99393"),  # Mozambique
         ("99307", "PAYS:99332"),  # Kenya
         ("99209", "PAYS:99123"),  # Sibérie → Russie
+        ("99146", "PAYS:99252"),  # Arménie
+        ("99210", "PAYS:99123"),  # Turkestan russe → Russie
+        ("99211", "PAYS:99123"),  # Kamtchatka → Russie
+        ("99218", "PAYS:99216"),  # Mandchourie → Chine
+        ("99228", "PAYS:99227"),  # États malais → Malaisie
+        ("99504", "PAYS:99505"),  # Hawaï → territoires des États-Unis en Océanie
+        ("99901", "INCONNU"),  # eaux internationales : aucun pays
         ("99999", "PAYS:INCONNU"),
         ("99000", "PAYS:INCONNU"),
         ("99990", "PAYS:INCONNU"),
@@ -249,6 +256,22 @@ def test_terres_australes_par_le_prefixe(referentiel: Referentiel) -> None:
 def test_anciens_codes_de_pays(referentiel: Referentiel, code: str, zone: str) -> None:
     assert lieu_de_naissance(code, "", referentiel) == Lieu(zone, "cas_special")
     assert lieu_de_deces(code, referentiel) == Lieu(zone, "cas_special")
+
+
+# --- Corse d'avant 1976 : 20990 → DEP:20, zone sans contour -------------------------
+
+
+@pytest.mark.parametrize("libelle", ["DEPARTEMENT 20", "COMMUNE FICTIVE", ""])
+def test_corse_d_avant_1976(referentiel: Referentiel, libelle: str) -> None:
+    assert lieu_de_naissance("20990", libelle, referentiel) == Lieu("DEP:20", "cas_special")
+    assert lieu_de_deces("20990", referentiel) == Lieu("DEP:20", "cas_special")
+    assert zone_valide("DEP:20")
+
+
+@pytest.mark.parametrize("code, zone", [("20004", "DEP:2A"), ("20033", "DEP:2B")])
+def test_corse_les_anciens_codes_gardent_2a_et_2b(referentiel: Referentiel, code: str, zone: str) -> None:
+    # pas de motif 20XXX : les anciens codes des communes corses passent avant
+    assert lieu_de_naissance(code, "", referentiel) == Lieu(zone, "ancien_code")
 
 
 @pytest.mark.parametrize("code", ["99", "999", "9912", "99 12", "99ABC"])

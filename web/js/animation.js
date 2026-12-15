@@ -1,10 +1,17 @@
 // Frise du temps et animation des paquets. Chaque paquet est un point qui part de sa zone de
 // naissance au milieu de sa période de naissance et arrive à sa zone de décès au milieu de sa
-// période de décès, le long de l'arc de la carte (ou de sa boucle s'il reste dans sa zone).
-// En avançant, les personnes mortes s'accumulent en cercles à leur zone de décès ; en
-// remontant, les personnes pas encore nées s'accumulent à leur zone de naissance.
-// Le dessin se fait sur un canvas posé au-dessus des flux, sans interaction : les infobulles
-// et les clics restent ceux des couches de carte.js. Les calculs sont dans flux.js.
+// période de décès, le long de l'arc de la carte (ou de sa goutte s'il reste dans sa zone).
+//
+// Le canvas porte aussi les cercles des deux bouts. Chaque zone a un anneau par bout, qui
+// donne son total : bleu à la zone de naissance, orange à la zone de décès. À la date de la
+// frise, un disque bleu compte les personnes pas encore nées, à leur zone de naissance, et un
+// disque orange les personnes déjà mortes, à leur zone de décès : en avançant, les bleus se
+// vident et les orange se remplissent ; en remontant, l'inverse.
+//
+// Anneaux, disques et points passent par le même calcul de pixels (versConteneur, sans
+// l'arrondi des repères intermédiaires de Leaflet) : ils restent calés entre eux à tout zoom.
+// Le canvas est au-dessus des flux, sans interaction : les infobulles et les clics restent
+// ceux des couches de carte.js. Les calculs sont dans flux.js.
 
 import {
   bornesTemps,
@@ -14,28 +21,31 @@ import {
   formater,
   formaterMois,
   fraction,
+  GOUTTE,
   milieu,
   pointBezier,
-  pointDeBoucle,
+  pointDeGoutte,
+  versConteneur,
 } from "./flux.js";
 
 const L = window.L;
-const RAYON_POINT = 2; // px, point d'un paquet d'une personne ; surface proportionnelle au poids
+const RAYON_POINT = 2.5; // px, point d'un paquet d'une personne ; surface proportionnelle au poids
 const HALO = 1; // px, liseré couleur du fond autour de chaque point
 // Au-delà de ce nombre de trajets (vue d'ensemble), les points sont plus petits, translucides
 // et sans liseré : leur densité se lit à l'intensité de la couleur.
 const TRAJETS_DENSES = 5000;
-const DENSE = { rayon: 1.25, opacite: 0.3 };
-const BASE = 1e6; // m, pour passer des mètres de la projection aux pixels du conteneur
+const DENSE = { rayon: 1.5, opacite: 0.3 };
+const OPACITE_DISQUE = 0.55;
+const TRAIT_ANNEAU = 1.5; // px
 
 /**
  * Relie la frise (#lecture, #temps, #date, #vitesse, #compteurs) à un calque de la carte.
  * `surAvancement(enCours)` est appelé quand la lecture quitte son bout ou y revient :
  * carte.js estompe alors les arcs, qui servent de rails aux points.
  */
-export function creerAnimation(carte, { rayonBoucle, surAvancement }) {
+export function creerAnimation(carte, { surAvancement }) {
   const calque = carte.createPane("animation");
-  calque.style.zIndex = 450; // au-dessus des flux (400), sous les infobulles (650)
+  calque.style.zIndex = 450; // au-dessus des flux (400), sous les étiquettes (460) et les infobulles (650)
   calque.style.pointerEvents = "none";
   const canvas = L.DomUtil.create("canvas", "leaflet-zoom-hide", calque);
   const ctx = canvas.getContext("2d");
@@ -43,7 +53,7 @@ export function creerAnimation(carte, { rayonBoucle, surAvancement }) {
     ["lecture", "temps", "date", "vitesse", "compteurs"].map((id) => [id, document.getElementById(id)]),
   );
 
-  let selection = null; // { paquets, dessinables, maille, ancres, trajets, xs, ys, rs, rayonDe, couleurs }
+  let selection = null; // { paquets, dessinables, maille, ancres, anneaux, trajets, xs, ys, rs, rayonDe, couleurs, dense }
   let cle = null;
   let sens = "avancer";
   let debut = 0;
@@ -54,18 +64,19 @@ export function creerAnimation(carte, { rayonBoucle, surAvancement }) {
   let precedent = null; // horodatage de l'image précédente
   let auBout = null;
   const point = [0, 0];
-  const ancreEcran = [0, 0];
+  const centre = [0, 0];
 
   const finDeLecture = () => (sens === "avancer" ? fin : debut);
   const debutDeLecture = () => (sens === "avancer" ? debut : fin);
   const estAuBout = () => (sens === "avancer" ? t >= fin : t <= debut);
 
   /**
-   * Nouvelle sélection. La date est gardée si la clé (mode, zone, sens) ne change pas, par
-   * exemple quand on masque les boucles ; sinon la lecture s'arrête et la date va au bout de
-   * la lecture, où les cercles donnent les totaux.
+   * Nouvelle sélection. `anneaux` : [{ rang, bout, poids }], le total de chaque zone à chaque
+   * bout, du plus gros au plus petit. La date est gardée si la clé (mode, zone, sens) ne change
+   * pas, par exemple quand on masque les boucles ; sinon la lecture s'arrête et la date va au
+   * bout de la lecture.
    */
-  function preparer({ cle: nouvelleCle, paquets, maille, ancres, sens: nouveauSens, rayonDe, couleurs }) {
+  function preparer({ cle: nouvelleCle, paquets, maille, ancres, anneaux, sens: nouveauSens, rayonDe, couleurs }) {
     const nouvelle = nouvelleCle !== cle;
     cle = nouvelleCle;
     sens = nouveauSens;
@@ -89,7 +100,7 @@ export function creerAnimation(carte, { rayonBoucle, surAvancement }) {
     }));
     const taille = trajets.length;
     selection = {
-      paquets, dessinables, maille, ancres, trajets, rayonDe, couleurs, dense,
+      paquets, dessinables, maille, ancres, anneaux, trajets, rayonDe, couleurs, dense,
       xs: new Float32Array(taille), ys: new Float32Array(taille), rs: new Float32Array(taille),
     };
     [debut, fin] = bornes;
@@ -161,10 +172,21 @@ export function creerAnimation(carte, { rayonBoucle, surAvancement }) {
     el.temps.value = String(Math.round(t));
     el.date.textContent = formaterMois(Math.min(t, fin - 0.5));
     const { aNaitre, enVie, mortes } = comptesA(selection.paquets, selection.maille, t);
-    const chiffre = (n) => Object.assign(document.createElement("span"), { className: "chiffre", textContent: formater(n) });
+    // La pastille de couleur vient du CSS (::before) : le texte reste « 12 en vie, 30 mortes… ».
+    const chiffre = (n, classe) => Object.assign(document.createElement("span"), { className: `chiffre ${classe}`, textContent: formater(n) });
     el.compteurs.replaceChildren(
-      "À cette date : ", chiffre(enVie), " en vie, ", chiffre(mortes), " mortes, ", chiffre(aNaitre), " pas encore nées.",
+      "À cette date : ",
+      chiffre(enVie, "cle-vivant"), " en vie, ",
+      chiffre(mortes, "cle-deces"), " mortes, ",
+      chiffre(aNaitre, "cle-naissance"), " pas encore nées.",
     );
+  }
+
+  /** Échelle et décalage du passage des mètres aux pixels du conteneur, pour la vue courante. */
+  function vue() {
+    const origine = carte.getPixelOrigin();
+    const coin = carte.containerPointToLayerPoint([0, 0]);
+    return { echelle: carte.options.crs.scale(carte.getZoom()), decalage: [origine.x + coin.x, origine.y + coin.y] };
   }
 
   function dessiner() {
@@ -183,40 +205,47 @@ export function creerAnimation(carte, { rayonBoucle, surAvancement }) {
     ctx.clearRect(0, 0, taille.x, taille.y);
     if (!selection) return;
 
-    // Des mètres (Web Mercator) aux pixels du conteneur : une affinité, recalculée à chaque image.
-    const o = carte.latLngToContainerPoint([0, 0]);
-    const u = carte.latLngToContainerPoint(L.Projection.SphericalMercator.unproject(L.point(BASE, BASE)));
-    const kx = (u.x - o.x) / BASE;
-    const ky = (u.y - o.y) / BASE;
-    const { ancres, couleurs, trajets, xs, ys, rs } = selection;
+    const v = vue();
+    const { ancres, anneaux, couleurs, rayonDe, trajets, xs, ys, rs } = selection;
 
-    // Cercles des personnes arrivées au bout de la lecture, les plus gros dessous.
-    const cercles = [...cumulsA(selection.dessinables, selection.maille, t, sens)].sort((p, q) => q[1] - p[1]);
-    ctx.lineWidth = 1.5;
-    ctx.strokeStyle = couleurs.surface;
-    ctx.fillStyle = couleurs.flux;
-    for (const [rang, poids] of cercles) {
+    // Disques : pas encore nées (bleu) et déjà mortes (orange), les plus gros dessous. Les
+    // centres sont arrondis au pixel, comme ceux des cercles de Leaflet qui servent au survol.
+    const { naissance, deces } = cumulsA(selection.dessinables, selection.maille, t);
+    const disques = [
+      ...[...naissance].map(([rang, poids]) => [rang, poids, couleurs.naissance]),
+      ...[...deces].map(([rang, poids]) => [rang, poids, couleurs.deces]),
+    ].sort((p, q) => q[1] - p[1]);
+    ctx.globalAlpha = OPACITE_DISQUE;
+    for (const [rang, poids, couleur] of disques) {
+      versConteneur(ancres[rang], v, true, centre);
       ctx.beginPath();
-      ctx.arc(o.x + kx * ancres[rang][0], o.y + ky * ancres[rang][1], selection.rayonDe(poids), 0, 2 * Math.PI);
-      ctx.globalAlpha = 0.45;
+      ctx.arc(centre[0], centre[1], rayonDe(poids), 0, 2 * Math.PI);
+      ctx.fillStyle = couleur;
       ctx.fill();
-      ctx.globalAlpha = 1;
+    }
+    ctx.globalAlpha = 1;
+
+    // Anneaux : le total de chaque zone, à chaque bout ; pleins au bout de la lecture.
+    ctx.lineWidth = TRAIT_ANNEAU;
+    for (const { rang, bout, poids } of anneaux) {
+      versConteneur(ancres[rang], v, true, centre);
+      ctx.beginPath();
+      ctx.arc(centre[0], centre[1], rayonDe(poids), 0, 2 * Math.PI);
+      ctx.strokeStyle = couleurs[bout];
       ctx.stroke();
     }
 
-    // Points des personnes en vie, sur leur arc ou leur boucle, à proportion de leur vie écoulée.
+    // Points des personnes en vie, sur leur arc ou leur goutte, à proportion de leur vie écoulée.
     let n = 0;
     for (const trajet of trajets) {
       if (t < trajet.tn || t >= trajet.td) continue;
       const f = fraction(t, trajet.tn, trajet.td);
       if (trajet.c) {
-        pointBezier(trajet.a, trajet.c, trajet.z, f, point);
-        point[0] = o.x + kx * point[0];
-        point[1] = o.y + ky * point[1];
+        pointBezier(trajet.a, trajet.c, trajet.z, f, point); // en mètres : l'arc est tracé en Web Mercator
+        versConteneur(point, v, false, point);
       } else {
-        ancreEcran[0] = o.x + kx * trajet.a[0];
-        ancreEcran[1] = o.y + ky * trajet.a[1];
-        pointDeBoucle(ancreEcran, rayonBoucle, f, point);
+        versConteneur(trajet.a, v, true, centre); // la goutte est posée sur l'ancre, en pixels
+        pointDeGoutte(centre, f, GOUTTE, point);
       }
       if (point[0] < -10 || point[1] < -10 || point[0] > taille.x + 10 || point[1] > taille.y + 10) continue;
       xs[n] = point[0];
@@ -228,12 +257,12 @@ export function creerAnimation(carte, { rayonBoucle, surAvancement }) {
       // Un petit carré par point, rapide à remplir : les carrés translucides superposés
       // foncent la couleur, ce qu'un seul remplissage de tous les points ne ferait pas.
       ctx.globalAlpha = DENSE.opacite;
-      ctx.fillStyle = couleurs.flux;
+      ctx.fillStyle = couleurs.vivant;
       for (let i = 0; i < n; i++) ctx.fillRect(xs[i] - rs[i], ys[i] - rs[i], 2 * rs[i], 2 * rs[i]);
       ctx.globalAlpha = 1;
       return;
     }
-    for (const [couleur, marge] of [[couleurs.surface, HALO], [couleurs.flux, 0]]) {
+    for (const [couleur, marge] of [[couleurs.surface, HALO], [couleurs.vivant, 0]]) {
       ctx.beginPath();
       for (let i = 0; i < n; i++) {
         ctx.moveTo(xs[i] + rs[i] + marge, ys[i]);

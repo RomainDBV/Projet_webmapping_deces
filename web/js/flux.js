@@ -1,5 +1,6 @@
 // Calculs de la carte, sans Leaflet ni DOM : agrégation des paquets, échelles, seuil et
-// cadrage, géométrie des arcs, temps de la frise, état de l'adresse.
+// cadrage, géométrie des arcs et des gouttes, passage des mètres aux pixels, temps de la
+// frise, étiquettes, tri du tableau, état de l'adresse.
 // Testé par tests/web/test_flux.html.
 
 export const VERSION = 1;
@@ -17,6 +18,9 @@ export const SENS = ["avancer", "remonter"];
 export const SEUILS = [1, 2, 3, 5, 10, 20, 50, 100];
 export const SEUIL_DEFAUT = 10;
 const NOMBRE = new Intl.NumberFormat("fr-FR");
+const POURCENTAGE = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
+const RAYON_TERRE = 6378137; // m, sphère de Web Mercator (Leaflet : L.Projection.SphericalMercator.R)
+const K_MERCATOR = 0.5 / (Math.PI * RAYON_TERRE); // coefficient de la transformation EPSG:3857 de Leaflet
 const MOIS = [
   "janvier", "février", "mars", "avril", "mai", "juin",
   "juillet", "août", "septembre", "octobre", "novembre", "décembre",
@@ -65,6 +69,33 @@ export function agreger(donnees, mode, zone, avecBoucles) {
   );
 }
 
+/**
+ * Repères de la vue d'ensemble : personnes, nées dans un pays étranger, mortes dans un pays
+ * étranger, nées et mortes dans la même zone.
+ */
+export function reperes(flux) {
+  const r = { personnes: 0, neesALEtranger: 0, mortesALEtranger: 0, memeZone: 0 };
+  for (const f of flux) {
+    r.personnes += f.poids;
+    if (f.naissance.startsWith("PAYS:")) r.neesALEtranger += f.poids;
+    if (f.deces.startsWith("PAYS:")) r.mortesALEtranger += f.poids;
+    if (f.naissance === f.deces) r.memeZone += f.poids;
+  }
+  return r;
+}
+
+/**
+ * Flux triés pour le tableau : par nom de zone de naissance ou de décès (`nomDe` donne le
+ * nom), ou par nombre de personnes ; à égalité, les plus forts d'abord.
+ */
+export function trierFlux(flux, cle, croissant, nomDe = (zone) => zone) {
+  const signe = croissant ? 1 : -1;
+  return [...flux].sort((a, b) => {
+    const ordre = cle === "poids" ? a.poids - b.poids : nomDe(a[cle]).localeCompare(nomDe(b[cle]), "fr");
+    return signe * ordre || b.poids - a.poids;
+  });
+}
+
 /** Le bout des trajets qui n'est pas la zone choisie : décès pour « nes_ici » et la vue d'ensemble. */
 export function autreBout(mode) {
   return mode === "morts_ici" ? "naissance" : "deces";
@@ -73,11 +104,6 @@ export function autreBout(mode) {
 /** « nes_ici » se lit en avançant, « morts_ici » en remontant, la vue d'ensemble en avançant. */
 export function sensParDefaut(mode) {
   return mode === "morts_ici" ? "remonter" : "avancer";
-}
-
-/** Où arrivent les personnes au bout de la lecture : au décès en avançant, à la naissance en remontant. */
-export function boutDArrivee(sens) {
-  return sens === "remonter" ? "naissance" : "deces";
 }
 
 /** Cercles : le poids de chaque zone au bout demandé ('naissance' ou 'deces'). */
@@ -123,10 +149,13 @@ export function rayon(poids, poidsMax, rayonMax, rayonMin = 2) {
   return Math.max(rayonMin, rayonMax * Math.sqrt(poids / poidsMax));
 }
 
-/** Épaisseur d'un arc, proportionnelle à la racine du poids. */
+/**
+ * Épaisseur d'un arc, proportionnelle à la racine du poids, plafonnée à `epaisseurMax` : une
+ * goutte plus forte que l'arc le plus fort ne dépasse pas son épaisseur.
+ */
 export function epaisseur(poids, poidsMax, epaisseurMax, epaisseurMin = 0.75) {
   if (poidsMax <= 0) return epaisseurMin;
-  return Math.max(epaisseurMin, epaisseurMax * Math.sqrt(poids / poidsMax));
+  return Math.min(epaisseurMax, Math.max(epaisseurMin, epaisseurMax * Math.sqrt(poids / poidsMax)));
 }
 
 /**
@@ -153,16 +182,72 @@ export function courbe(a, b, courbure = 0.2, n = 24) {
   return points;
 }
 
-/** Centre de la boucle d'une zone : un cercle de rayon r posé sur l'ancre, au-dessus (y écran vers le bas). */
-export function centreDeBoucle(ancre, r) {
-  return [ancre[0], ancre[1] - r];
+/**
+ * Goutte des personnes nées et mortes dans la même zone, en pixels (y écran vers le bas) :
+ * une courbe de Bézier cubique qui part de l'ancre et y revient, pointe sur l'ancre,
+ * renflée vers le haut et penchée à gauche. Sa hauteur est les trois quarts de `longueur`,
+ * sa demi-largeur environ 0,29 × `largeur`.
+ */
+export const GOUTTE = { longueur: 52, largeur: 34, inclinaison: Math.PI / 6 };
+
+/** Les deux points de contrôle de la goutte posée sur l'ancre. */
+export function controlesDeGoutte(ancre, goutte = GOUTTE) {
+  const ux = -Math.sin(goutte.inclinaison); // axe de la goutte : vers le haut, penché à gauche
+  const uy = -Math.cos(goutte.inclinaison);
+  const [vx, vy] = [-uy, ux]; // perpendiculaire à l'axe
+  const { longueur: l, largeur: w } = goutte;
+  return [
+    [ancre[0] + l * ux + w * vx, ancre[1] + l * uy + w * vy],
+    [ancre[0] + l * ux - w * vx, ancre[1] + l * uy - w * vy],
+  ];
 }
 
-/** Point de la boucle à la fraction f : part de l'ancre, passe par la gauche, revient à l'ancre. */
-export function pointDeBoucle(ancre, r, f, sortie = [0, 0]) {
-  const angle = 2 * Math.PI * f;
-  sortie[0] = ancre[0] - r * Math.sin(angle);
-  sortie[1] = ancre[1] - r + r * Math.cos(angle);
+/** Point de la goutte à la fraction f : part de l'ancre (f = 0) et y revient (f = 1). */
+export function pointDeGoutte(ancre, f, goutte = GOUTTE, sortie = [0, 0]) {
+  const [c1, c2] = controlesDeGoutte(ancre, goutte);
+  const u = 1 - f;
+  const a = u * u * u + f * f * f; // les deux extrémités sont l'ancre
+  const b = 3 * u * u * f;
+  const c = 3 * u * f * f;
+  sortie[0] = a * ancre[0] + b * c1[0] + c * c2[0];
+  sortie[1] = a * ancre[1] + b * c1[1] + c * c2[1];
+  return sortie;
+}
+
+/** La goutte posée sur l'ancre : n + 1 points, de l'ancre à l'ancre. */
+export function courbeDeGoutte(ancre, goutte = GOUTTE, n = 32) {
+  const points = [];
+  for (let i = 0; i <= n; i++) points.push(pointDeGoutte(ancre, i / n, goutte));
+  return points;
+}
+
+// --- Des mètres de Web Mercator aux pixels -------------------------------------------------
+
+/**
+ * Pixel du « monde » d'un point de Web Mercator (mètres), à l'échelle de Leaflet
+ * (256 × 2^zoom) : la même transformation que L.CRS.EPSG3857, sans arrondi.
+ */
+export function pixelDuMonde(m, echelle, sortie = [0, 0]) {
+  sortie[0] = echelle * (K_MERCATOR * m[0] + 0.5);
+  sortie[1] = echelle * (-K_MERCATOR * m[1] + 0.5);
+  return sortie;
+}
+
+/**
+ * Pixel du conteneur de la carte d'un point de Web Mercator. `vue.echelle` est l'échelle du
+ * zoom, `vue.decalage` l'origine des pixels de Leaflet (getPixelOrigin) plus la position, dans
+ * le calque, du coin du conteneur (containerPointToLayerPoint([0, 0])). Sans arrondi, pour des
+ * points qui glissent ; avec, le pixel du monde est arrondi comme Leaflet le fait pour ses
+ * propres tracés.
+ */
+export function versConteneur(m, vue, arrondi = false, sortie = [0, 0]) {
+  pixelDuMonde(m, vue.echelle, sortie);
+  if (arrondi) {
+    sortie[0] = Math.round(sortie[0]);
+    sortie[1] = Math.round(sortie[1]);
+  }
+  sortie[0] -= vue.decalage[0];
+  sortie[1] -= vue.decalage[1];
   return sortie;
 }
 
@@ -213,17 +298,19 @@ export function comptesA(paquets, maille, t) {
 }
 
 /**
- * Personnes arrivées au bout de la lecture à la date t, par rang de zone : en avançant, les
- * mortes, à leur zone de décès ; en remontant, les pas encore nées, à leur zone de naissance.
+ * Disques des deux bouts à la date t, par rang de zone, quel que soit le sens de lecture : les
+ * personnes pas encore nées à leur zone de naissance, les mortes à leur zone de décès. En
+ * avançant, les premiers se vident et les seconds se remplissent ; en remontant, l'inverse.
  */
-export function cumulsA(paquets, maille, t, sens) {
-  const cumuls = new Map();
+export function cumulsA(paquets, maille, t) {
+  const naissance = new Map();
+  const deces = new Map();
   for (const [n, d, pn, pd, , poids] of paquets) {
     const etat = etatA(t, milieu(pn, maille.naissance), milieu(pd, maille.deces));
-    const rang = sens === "remonter" ? (etat === "a_naitre" ? n : -1) : etat === "morte" ? d : -1;
-    if (rang >= 0) cumuls.set(rang, (cumuls.get(rang) ?? 0) + poids);
+    if (etat === "a_naitre") naissance.set(n, (naissance.get(n) ?? 0) + poids);
+    else if (etat === "morte") deces.set(d, (deces.get(d) ?? 0) + poids);
   }
-  return cumuls;
+  return { naissance, deces };
 }
 
 /** « novembre 2026 » : le mois qui contient la date t. */
@@ -233,15 +320,55 @@ export function formaterMois(t) {
   return `${MOIS[index - 12 * annee]} ${annee}`;
 }
 
-/** Trois valeurs rondes pour la légende des cercles : le maximum, puis environ un quart et un seizième. */
+/** La plus grande valeur de la suite 1, 2, 5, 10, 20, 50, 100… qui ne dépasse pas v ; 1 au moins. */
+export function arrondi125(v) {
+  if (v < 1) return 1;
+  let puissance = 10 ** Math.floor(Math.log10(v));
+  if (puissance * 10 <= v) puissance *= 10; // Math.log10 peut tomber juste sous l'entier
+  if (puissance > v) puissance /= 10;
+  const m = v / puissance;
+  return (m >= 5 ? 5 : m >= 2 ? 2 : 1) * puissance;
+}
+
+/** Valeurs rondes de la suite 1-2-5 pour la légende : sous le maximum, puis sous son quart et son seizième. */
 export function valeursDeLegende(poidsMax) {
-  if (poidsMax <= 0) return [];
-  const arrondir = (v) => {
-    const puissance = 10 ** Math.max(0, Math.floor(Math.log10(v)));
-    return Math.max(1, Math.round(v / puissance) * puissance);
-  };
-  const valeurs = [poidsMax, arrondir(poidsMax / 4), arrondir(poidsMax / 16)];
-  return [...new Set(valeurs)].filter((v) => v <= poidsMax);
+  if (poidsMax < 1) return [];
+  return [...new Set([poidsMax, poidsMax / 4, poidsMax / 16].map(arrondi125))];
+}
+
+/** « 13 % », avec une espace insécable. */
+export function formaterPart(part) {
+  return POURCENTAGE.format(part).replace(/[\u202f\u00a0 ]/g, "\u00a0");
+}
+
+// --- Étiquettes ----------------------------------------------------------------------------
+
+function chevauchent(a, b) {
+  return a.gauche < b.droite && b.gauche < a.droite && a.haut < b.bas && b.haut < a.bas;
+}
+
+/**
+ * Place les étiquettes des cercles sans qu'elles se chevauchent, en pixels du conteneur.
+ * Chaque candidat { x, y, r, largeur, hauteur } (centre et rayon du cercle, taille du texte),
+ * dans l'ordre reçu (le plus gros d'abord), prend la première place libre, à droite puis à
+ * gauche de son cercle, entièrement dans le cadre [largeur, hauteur]. Au plus `limite`
+ * étiquettes ; rend les candidats placés, avec `gauche` et `haut`.
+ */
+export function placerEtiquettes(candidats, cadre, limite = 12, marge = 3) {
+  const posees = [];
+  for (const c of candidats) {
+    if (posees.length >= limite) break;
+    const haut = c.y - c.hauteur / 2;
+    for (const gauche of [c.x + c.r + marge, c.x - c.r - marge - c.largeur]) {
+      const boite = { gauche, haut, droite: gauche + c.largeur, bas: haut + c.hauteur };
+      const dedans = boite.gauche >= 0 && boite.haut >= 0 && boite.droite <= cadre[0] && boite.bas <= cadre[1];
+      if (dedans && !posees.some((p) => chevauchent(p.boite, boite))) {
+        posees.push({ ...c, gauche, haut, boite });
+        break;
+      }
+    }
+  }
+  return posees.map(({ boite, ...placee }) => placee);
 }
 
 export function formater(n) {

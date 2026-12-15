@@ -16,11 +16,14 @@ Ne pas les changer sans demander à Romain.
 - Dates incomplètes : jour 00 → 1er du mois ; mois 00 → 1er janvier. Année inconnue, date impossible ou naissance après le décès → personne exclue de l'animation et comptée à part.
 - Les personnes sont regroupées en paquets (voir « Paquets ») ; le sexe fait partie de la clé.
 - Modes du prototype : « où sont mortes les personnes nées ici ? » (lecture en avançant), « où sont nées les personnes mortes ici ? » (lecture en remontant), vue d'ensemble. « Restés sur place » et « solde par zone » viendront après le prototype.
-- Les personnes nées et mortes dans la même zone forment un arc en boucle sur cette zone, masquable par un filtre.
+- Les personnes nées et mortes dans la même zone forment une goutte posée sur cette zone, masquable par un filtre.
 - Pas de backend : pipeline Python en local, site statique (Leaflet) déployé sur alwaysdata (offre gratuite, 1 Go).
 - Contours des pays : Natural Earth au 1:50m, pas au 1:110m, auquel manquent les Comores, Maurice, Monaco et le Cap-Vert. Jointure sur `ISO_A3_EH`, car `ISO_A3` vaut -99 pour la France et la Norvège. Le code ISO3 d'un pays vient de la table des pays (voir « Pays »).
 - Contours des départements : IGN Admin Express (data.gouv.fr, licence ODbL).
-- Ancres des zones : la capitale pour un pays (Natural Earth, populated places au 1:50m) ; `polylabel` de shapely plutôt que le centroïde pour les zones françaises et les pays sans capitale ; les ancres manuelles passent avant les deux.
+- Ancres des zones : le centroïde du plus grand polygone, pour les pays comme pour les zones françaises (plus de capitales, décision du 15 décembre 2026) ; `polylabel` de shapely s'il tombe hors du polygone ; les ancres manuelles passent avant.
+- La Crimée, rangée sous la Russie par Natural Earth, est rattachée à l'Ukraine.
+- Deux teintes compatibles avec les daltonismes : bleu pour la naissance, orange pour le décès. Chaque zone a un cercle à chaque bout des trajets, qui se vide (naissances, en avançant) ou se remplit (décès).
+- Projection : Web Mercator pour le prototype. À revoir pour la base complète (l'Afrique y est écrasée et la France agrandie).
 - Lecture du temps : « nées ici » et la vue d'ensemble se lisent en avançant, « mortes ici » en remontant ; le sens peut être inversé.
 - La base complète partira des fichiers bruts de l'INSEE (annuels et mensuels), pas du Parquet agrégé de data.gouv.fr (`deces.parquet`), qui a été retouché.
 - Un lieu de décès vide forme la zone `NON_RENSEIGNE`, distincte d'`INCONNU` : comptée, jamais dessinée.
@@ -61,8 +64,9 @@ Constats sur les fichiers annuels `deces-2015.txt` à `deces-2025.txt` de `data/
 - 70 lignes ont des octets non ASCII : 62 en UTF-8, 8 en Latin-1 (2015 et 2016). Ces octets sont toujours dans `commune_naissance` (37) ou `numero_acte` (33), jamais dans le nom. Une fois décodées, toutes les lignes font 198 caractères, avec un sexe valide : la lecture accepte les douze fichiers.
 - Chaque code 982XX à 984XX n'y a qu'un libellé ; des libellés plus anciens (« DAHOMEY », « HAUTE VOLTA »…) existent ailleurs, d'où les lignes `(code, *)` de `cas_speciaux.csv`.
 - 300 décès sans lieu (`NON_RENSEIGNE`), dont 285 en 2015 ; 668 doublons, de 17 à 149 par fichier.
-- Restent sans ancre, pour Romain : 16 naissances et 6 décès dans des zones sans ancre. Ce sont d'anciens codes absents du COG 2026 : 99146 (Arménie), 99210 (Turkestan russe), 99211 (Kamtchatka), 99218 (Mandchourie), 99221, 99228 (États malais), 99504 (Hawaï). S'y ajoutent 99505 (territoires des États-Unis en Océanie, sans ISO3) et 99901 (eaux internationales).
-- Restent en `INCONNU` : 3 naissances (20990 « DEPARTEMENT 20 » ou « COMMUNE FICTIVE » : la Corse d'avant 1976, ni 2A ni 2B ; un code vide) et 1 décès (code « -   - »).
+- Les anciens codes de pays absents du COG 2026 ont tous une ligne de `cas_speciaux.csv` (voir « Pays »), sauf 99221 : 1 naissance, seule zone sans ancre des douze fichiers. Les 2 naissances en 20990 (« DEPARTEMENT 20 », « COMMUNE FICTIVE ») vont à `DEP:20`.
+- Restent en `INCONNU`, comptés mais jamais dessinés : 2 naissances (un code vide ; 99901, eaux internationales) et 7 décès (99901 six fois ; le code « -   - »). 211 naissances sont en `PAYS:INCONNU`.
+- Pour information, dans `deces.parquet` (pas un constat sur le brut) : restent en `INCONNU` une naissance en 20000 (« CASABLANCA ») et deux décès en « 20 » et 20486. À revoir sur la base complète.
 - `deces.parquet` (data.gouv.fr, 29 519 963 lignes, fichiers 1970 à 2026-m11) n'est plus lu :
   - son pays de naissance vide devient « FRANCE OU ANCIENS TERRITOIRES FRANCAIS » ;
   - certains de ses libellés contiennent U+FFFD ;
@@ -72,7 +76,7 @@ Constats sur les fichiers annuels `deces-2015.txt` à `deces-2025.txt` de `data/
 
 ### Zones
 
-Identifiants : `DEP:69`, `DEP:2A`, `DEP:974` (départements et DROM 971, 972, 973, 974 et 976), `COM:987` (collectivités 975, 977, 978, 984, 986, 987, 988, 989 ; 985 n'en est pas une), `PAYS:99352` (code pays INSEE), `PAYS:INCONNU`, `INCONNU`, `NON_RENSEIGNE` (lieu de décès vide).
+Identifiants : `DEP:69`, `DEP:2A`, `DEP:974` (départements et DROM 971, 972, 973, 974 et 976), `DEP:20` (Corse d'avant 1976, code 20990, sans contour), `COM:987` (collectivités 975, 977, 978, 984, 986, 987, 988, 989 ; 985 n'en est pas une), `PAYS:99352` (code pays INSEE), `PAYS:INCONNU`, `INCONNU`, `NON_RENSEIGNE` (lieu de décès vide).
 
 ### Lieux, dans cet ordre
 
@@ -111,7 +115,12 @@ Code pays INSEE (99XXX) → ISO 3166-1 alpha-3 : `pipeline/pays.py`, d'après `d
   - 99202 (Yémen du Nord) et 99233 (Yémen du Sud) → `PAYS:99251` (Yémen) ;
   - 99320 → `PAYS:99393` (Mozambique) ; 99307 → `PAYS:99332` (Kenya) ; 99209 (Sibérie) → `PAYS:99123` (Russie).
   - 99000 et 99999, qui ne désignent aucun pays → `PAYS:INCONNU`, comme 99990.
+  - 99146 (Arménie) → `PAYS:99252` ; 99210 (Turkestan russe) et 99211 (Kamtchatka) → `PAYS:99123` (Russie) ; 99218 (Mandchourie) → `PAYS:99216` (Chine) ; 99228 (États malais) → `PAYS:99227` (Malaisie).
+  - 99504 (Hawaï) → `PAYS:99505` (territoires des États-Unis en Océanie, sans ISO3), ancré à Honolulu.
+  - 99901 (eaux internationales) → `INCONNU`.
+  - 99221 n'a pas encore de ligne : il reste sans ancre.
 - `PAYS:99432` (territoires des États-Unis en Amérique, sans ISO3 ; libellé « VIERGES DES ETATS-UNIS (ILES) » dans les fichiers annuels) : ancre manuelle à San Juan (Porto Rico), sans contour, décision de Romain.
+- `PAYS:99505` (territoires des États-Unis en Océanie, sans ISO3, Hawaï compris) : ancre manuelle à Honolulu, sans contour, décision de Romain.
 
 ### Dates
 
@@ -189,7 +198,10 @@ Sources, téléchargées par `python scripts/telecharger_contours.py` dans `data
 
 - Départements et collectivités : « Contours administratifs » d'Etalab sur data.gouv.fr (ODbL), tirés d'IGN Admin Express COG, généralisés à 1 000 m : `departements-1000m.geojson.gz` de l'édition 2026. 109 entités (101 départements, 8 collectivités dont Clipperton), propriétés `code` et `nom`.
 - Pays : Natural Earth 1:50m, `ne_50m_admin_0_countries.geojson` de la version 5.1.2 (domaine public).
-- Capitales : Natural Earth 1:50m, `ne_50m_populated_places.geojson` de la version 5.1.2 (domaine public). La couche 1:10m a les mêmes capitales (202 d'État, 28 de territoire) : le 1:50m suffit.
+
+Les capitales (`ne_50m_populated_places.geojson`) ne servent plus : les coordonnées de Natural Earth reprises dans les ancres manuelles (Ramallah, San Juan, Honolulu, Ajaccio) y sont écrites en dur.
+
+Transferts (`data/ref/transferts_natural_earth.csv`, colonnes `de`, `vers`, `longitude`, `latitude`, `nom`, `motif`, `statut`) : avant tout, le polygone de l'entité `de` (`ADM0_A3`) qui contient le point passe à l'entité `vers`. Un seul polygone doit contenir le point, et l'entité `de` doit garder au moins un polygone. Seule ligne : la Crimée (`RUS` → `UKR`, point à Simferopol), décision de Romain ; Simferopol, Sébastopol et Kertch sont alors dans `PAYS:99155` (Ukraine), plus dans `PAYS:99123` (Russie).
 
 Contour d'une zone :
 
@@ -197,17 +209,15 @@ Contour d'une zone :
 - Pays de la table de secours (`data/ref/secours_natural_earth.csv`) : l'entité Natural Earth désignée par `ADM0_A3`. Si un pays l'a déjà pour contour, la zone n'en prend que l'ancre.
 - Autre pays : l'union des entités Natural Earth dont `ISO_A3_EH` vaut son ISO3 (l'Australie en a trois). Si plusieurs codes INSEE ont le même ISO3, seul le code sans pays de rattachement prend le contour : `PAYS:99313` (territoires espagnols d'Afrique du Nord) et `PAYS:99319` (Açores et Madère) n'en ont pas.
 
-Ancre d'une zone : l'ancre manuelle (`data/ref/ancres_manuelles.csv`) si elle existe ; sinon, pour un pays, sa capitale ; sinon l'ancre calculée. Une ancre manuelle remplace l'ancre d'une zone qui a un contour, et doit tomber dans ce contour ; elle peut aussi donner une ancre à une zone sans contour. Une zone sans contour ni ancre n'est pas dessinée. Les zones françaises n'ont jamais de capitale pour ancre.
+Ancre d'une zone : l'ancre manuelle (`data/ref/ancres_manuelles.csv`) si elle existe ; sinon l'ancre calculée, pour un pays comme pour un département ou une collectivité. Une ancre manuelle remplace l'ancre d'une zone qui a un contour, et doit tomber dans ce contour ; elle peut aussi donner une ancre à une zone sans contour, qu'elle crée alors (`DEP:20`, `PAYS:99505`). Une zone sans contour ni ancre n'est pas dessinée.
 
-- Capitale d'un pays : un lieu de classe (`FEATURECLA`) « Admin-0 capital » (capitale d'État), à défaut « Admin-0 region capital » (capitale de territoire : Nuuk, Oranjestad…), dont l'`ADM0_A3` vaut l'ISO3 du pays ou l'`ADM0_A3` de son contour (pour la table de secours, celui de la table). Juba est rangée sous `SSD`, le contour du Soudan du Sud sous `SDS` : les deux codes sont essayés. À classe égale, la capitale principale passe avant (`CAPALT` = 0, puis `ADM0CAP` = 1), puis la plus peuplée (`POP_MAX`) : La Paz plutôt que Sucre, Pretoria plutôt que Bloemfontein, Abidjan plutôt que Yamoussoukro. Pour la Palestine, la règle donnerait Gaza (deux capitales de territoire, Gaza la plus peuplée) : une ancre manuelle la met à Ramallah. L'ancre est le point du lieu, arrondi à 4 décimales ; elle peut tomber un peu hors du contour généralisé (port, île).
-- Pays sans capitale dans la couche, qui gardent l'ancre calculée : Féroé (99158), Sainte-Hélène (99306), Territoire britannique de l'océan Indien (99308), Sahara occidental (99389, sa capitale n'est qu'une « capital alt »), Saint-Martin néerlandais (99445), Pitcairn (99503), Nauru (99507), Cook (99520), Niue (99521), Antarctique (99699).
-- Ancres manuelles, toutes décidées par Romain : `COM:984` au centre de la Grande Terre des Kerguelen, `PAYS:99133` à Gibraltar (absent du 1:50m), `PAYS:99261` (Palestine) à Ramallah, `PAYS:99425` à Road Town, `PAYS:99432` à San Juan (Porto Rico, Natural Earth).
+- Ancres manuelles, toutes décidées par Romain : `COM:984` au centre de la Grande Terre des Kerguelen, `DEP:20` à Ajaccio, `PAYS:99133` à Gibraltar (absent du 1:50m), `PAYS:99261` (Palestine) à Ramallah, `PAYS:99425` à Road Town, `PAYS:99432` à San Juan (Porto Rico), `PAYS:99505` à Honolulu. Coordonnées de Natural Earth pour Ajaccio, Honolulu, Ramallah et San Juan.
 - La table de secours ne porte que sur des zones `PAYS:` ; les ancres manuelles, sur toute zone dessinable.
-- Les deux tables ont une colonne `statut` : `verifie` (décidé par Romain) ou `a_decider` (choix par défaut à confirmer).
+- Les trois tables (secours, ancres manuelles, transferts) ont une colonne `statut` : `verifie` (décidé par Romain) ou `a_decider` (choix par défaut à confirmer).
 
 Les entités Natural Earth françaises (`SOV_A3` = `FR1`) sont écartées : la France est faite de ses départements et collectivités, et `PAYS:99100` n'a pas de zone. Les entités qui ne sont le contour d'aucune zone (Somaliland, Chypre du Nord, Porto Rico, Bermudes…) restent en fond de carte.
 
-- Ancre calculée (zones françaises, pays sans capitale) : pôle d'inaccessibilité (`polylabel` de shapely) du plus grand polygone de la zone, en surface réelle (le continent plutôt que le Svalbard). Il est calculé en Web Mercator, la projection de la carte, latitudes bornées à ±85,05°, et arrondi à 4 décimales.
+- Ancre calculée : centroïde du plus grand polygone de la zone, en surface réelle (le continent plutôt que le Svalbard), calculé en Web Mercator, la projection de la carte (latitudes bornées à ±85,05°), et arrondi à 4 décimales. L'ancre tombe toujours dans ce polygone : si le centroïde arrondi en sort, le pôle d'inaccessibilité (`polylabel` de shapely) le remplace, avec 7 décimales s'il le faut (bande très fine). Huit zones prennent ainsi `polylabel` : Hauts-de-Seine, Guadeloupe, Norvège, Israël, Vietnam, Territoire britannique de l'océan Indien, îles Marshall, Antarctique.
 - Contours : coordonnées calées au millième de degré (environ 100 m), géométries gardées valides.
 - GeoJSON : une entité par zone, propriétés `zone`, `nom` et `ancre` (`[longitude, latitude]`), géométrie nulle pour une zone sans contour ; puis le fond de carte, avec `zone` et `ancre` nulles.
 - `zones.geojson` contient des données Etalab : il est sous ODbL (voir « Sources et licences »).
@@ -218,25 +228,27 @@ Les entités Natural Earth françaises (`SOV_A3` = `FR1`) sont écartées : la F
 
 Carte (prototype, étapes 8 et 9) :
 
-- Fond : les entités de `zones.geojson`, terre grise sur mer claire, sans tuiles. Les zones sont cliquables (ou choisies dans une liste) ; une zone sans contour est un point cliquable à son ancre.
+- Fond : les entités de `zones.geojson`, terre grise sur mer claire, sans tuiles ; les zones françaises sont teintées de beige ; frontières blanches de 1 px. Les zones sont cliquables (ou choisies dans une liste) ; une zone sans contour est un petit carré couleur de terre à son ancre, pour ne pas être lue comme un cercle proportionnel (classe `Carre`, qui passe par l'API interne du rendu canvas de Leaflet 1.9.4). La zone choisie passe devant ses voisines, les carrés devant elle, les flux devant tout.
 - Modes : « nées ici » (arcs vers les zones de décès), « mortes ici » (arcs depuis les zones de naissance), vue d'ensemble (flux entre zones différentes d'au moins un seuil de personnes). Arcs et totaux : toutes périodes et sexes confondus.
 - Seuil de la vue d'ensemble : un curseur parmi 1, 2, 3, 5, 10, 20, 50 et 100 personnes par flux, 10 par défaut (618 arcs sur 7 532 pour novembre 2026), affiché seulement dans ce mode avec le nombre d'arcs tracés. Il ne touche que les arcs : cercles, totaux, tableau et animation gardent toutes les personnes.
-- Recentrage : choisir une zone (carte, liste ou cercle) ou un mode, quand une zone est choisie, cadre la zone et les autres bouts de ses flux, des plus forts aux plus faibles, jusqu'à 95 % des personnes (`cadre` dans `flux.js`), avec le contour de la zone s'il fait moins de 15° de côté (l'Algérie est cadrée par sa capitale). Zoom 7 au plus. Pas de recentrage en vue d'ensemble, ni en changeant le seuil, le sens ou les boucles.
-- Cercles à surface proportionnelle au nombre de personnes ; arcs et boucles d'épaisseur proportionnelle à sa racine. Les arcs sont des courbes de Bézier tracées en Web Mercator, bombées à gauche de leur trajet. Les boucles (nées et mortes dans la même zone) sont des cercles posés sur l'ancre, masquables par une case à cocher qui retire ces personnes des arcs, des cercles, des totaux et de l'animation.
-- Les cercles sont au bout d'arrivée de la lecture : zones de décès en avançant, zones de naissance en remontant. Ce sont des anneaux (Leaflet, cliquables, totaux) que l'animation remplit.
-- Une seule teinte pour les flux (bleu `#257de0`, `#338ced` en sombre : contraste ≥ 3:1 sur la terre et sur la zone choisie). Mode sombre choisi, par `prefers-color-scheme`.
-- Le panneau donne le résumé, la légende et un tableau des flux (100 lignes en vue d'ensemble). Les personnes dont l'autre lieu n'a pas d'ancre (`PAYS:INCONNU`, `INCONNU`, `NON_RENSEIGNE`) sont comptées, pas dessinées. Les comptes à part (doublons, oppositions) sont rappelés.
-- L'état tient dans l'adresse : `#mode=nes_ici&zone=DEP:75&boucles=0&seuil=50&sens=remonter`, les valeurs par défaut n'y étant pas écrites ; sans état, vue d'ensemble. Changer de mode remet le sens par défaut du mode. La date de la frise n'est pas dans l'adresse.
+- Recentrage : choisir une zone (carte, liste ou cercle) ou un mode, quand une zone est choisie, cadre la zone et les autres bouts de ses flux, des plus forts aux plus faibles, jusqu'à 95 % des personnes (`cadre` dans `flux.js`), avec le contour de la zone s'il fait moins de 15° de côté (l'Algérie est cadrée par son ancre). Zoom 7 au plus. Pas de recentrage en vue d'ensemble, ni en changeant le seuil, le sens ou les gouttes.
+- Cercles aux deux bouts, à surface proportionnelle au nombre de personnes, à la même échelle : chaque zone a un anneau bleu (ses naissances) et un anneau orange (ses décès), qui donnent les totaux. Anneaux et disques sont dessinés par `animation.js` ; des cercles Leaflet transparents de même taille portent l'infobulle et le clic.
+- Arcs et gouttes d'épaisseur proportionnelle à la racine du nombre de personnes, en gris neutre (des rails). L'échelle suit les arcs seuls ; une goutte plus forte que l'arc le plus fort est plafonnée à son épaisseur (le Nord : goutte de 1 411, arc le plus fort de 164). En vue d'ensemble, les gouttes sont en trait fin (1,25 px), sinon elles couvriraient la France. Les arcs sont des courbes de Bézier tracées en Web Mercator, bombées à gauche de leur trajet.
+- Goutte (nées et mortes dans la même zone) : courbe de Bézier cubique en pixels, pointe sur l'ancre, renflée vers le haut et penchée à gauche (`GOUTTE`, `courbeDeGoutte` dans `flux.js`), replacée à chaque zoom. Les gouttes sont masquables par une case à cocher qui retire ces personnes des arcs, des cercles, des totaux et de l'animation.
+- Couleurs : bleu pour la naissance (`#1d66c4`, `#4b9cf0` en sombre), orange pour le décès (`#c4540c`, `#e76624`), validés par le script de la compétence dataviz : ΔE ≥ 25 sous les trois daltonismes, contraste ≥ 3:1 sur la terre, la France, la zone choisie et la mer. Texte à l'encre ; les pastilles de couleur viennent du CSS (`::before`). Mode sombre choisi, par `prefers-color-scheme`.
+- Étiquettes : nom et totaux (pastilles bleue et orange) des plus gros cercles visibles, 12 au plus, placées sans chevauchement à droite ou à gauche de leur cercle (`placerEtiquettes`), replacées à chaque déplacement ou zoom : plus on zoome, plus il y en a.
+- Le panneau donne le résumé, la légende et un tableau des flux (100 lignes en vue d'ensemble), triable par zone de naissance, zone de décès ou nombre (`trierFlux`) ; survoler (ou parcourir au clavier) une ligne allume son arc ou sa goutte, ou en trace un provisoire s'il n'est pas dessiné. En vue d'ensemble, l'encart donne le nombre de personnes en grand, puis les nées et mortes hors de France et les mortes dans leur zone de naissance (`reperes`) ; pour une zone choisie, ses nées et mortes ici suivent la case des gouttes. Les personnes dont l'autre lieu n'a pas d'ancre (`PAYS:INCONNU`, `INCONNU`, `NON_RENSEIGNE`) sont comptées, pas dessinées. Les comptes à part (doublons, oppositions) sont rappelés.
+- L'état tient dans l'adresse : `#mode=nes_ici&zone=DEP:75&boucles=0&seuil=50&sens=remonter` (`boucles=0` : gouttes masquées), les valeurs par défaut n'y étant pas écrites ; sans état, vue d'ensemble. Changer de mode remet le sens par défaut du mode. La date de la frise n'est pas dans l'adresse.
 - Les noms viennent des données : ils sont insérés comme texte, jamais comme HTML.
 
 Frise et animation (étape 9, `js/animation.js`) :
 
 - Frise sous la carte : lecture et pause, curseur de date au mois près, date affichée (« mars 1952 »), sens (en avançant, de la naissance au décès ; en remontant, du décès à la naissance), vitesse (1, 2, 5, 10 ou 20 ans par seconde, 5 par défaut), et à la date affichée le nombre de personnes en vie, mortes et pas encore nées (leur somme est le total du mode).
 - Temps : index de mois réels. Un paquet naît au milieu de sa période de naissance et meurt au milieu de sa période de décès (`milieu`, avec la maille de l'export). La frise va d'un mois entier avant la première naissance à un mois entier après le dernier décès de la sélection (`bornesTemps`).
-- À la date t, un paquet en vie (naissance ≤ t < décès) est un point sur son arc, à la fraction de sa vie écoulée (`fraction`, `pointBezier`), ou sur sa boucle s'il reste dans sa zone (`pointDeBoucle`). Point de 2 px de rayon pour une personne, surface proportionnelle au poids, liseré couleur du fond ; au-delà de 5 000 trajets (vue d'ensemble), carrés de 1,25 px translucides, dont la superposition fonce la couleur.
-- En avançant, les personnes mortes s'accumulent en cercles pleins à leur zone de décès ; en remontant, les personnes pas encore nées à leur zone de naissance (`cumulsA`), à la même échelle que les anneaux. Au bout de la lecture, cercles pleins et anneaux coïncident.
-- La frise s'ouvre au bout de la lecture (fin en avançant, début en remontant) : la carte montre alors les totaux. Pendant l'animation, arcs et boucles s'estompent et servent de rails. « Lire » au bout repart du début de la lecture. Changer de mode, de zone ou de sens arrête la lecture et revient au bout ; masquer les boucles garde la date.
-- Dessin : un canvas dans un calque Leaflet propre (au-dessus des flux, sous les infobulles, sans interaction), recalé sur le conteneur à chaque image, caché pendant l'animation du zoom (`leaflet-zoom-hide`). Ancres projetées en Web Mercator une fois, puis passage des mètres aux pixels par une affinité recalculée à chaque image.
+- À la date t, un paquet en vie (naissance ≤ t < décès) est un point à l'encre sur son arc, à la fraction de sa vie écoulée (`fraction`, `pointBezier`), ou sur sa goutte s'il reste dans sa zone (`pointDeGoutte`). Point de 2,5 px de rayon pour une personne, surface proportionnelle au poids, liseré couleur du fond ; au-delà de 5 000 trajets (vue d'ensemble), carrés de 1,5 px à 30 % d'opacité, dont la superposition fonce la couleur.
+- Disques aux deux bouts, quel que soit le sens (`cumulsA`) : à la date t, les personnes pas encore nées en disque bleu à leur zone de naissance, les mortes en disque orange à leur zone de décès, à la même échelle que les anneaux. En avançant, les bleus se vident et les orange se remplissent ; en remontant, l'inverse. Les pastilles des compteurs de la frise reprennent ces couleurs.
+- La frise s'ouvre au bout de la lecture (fin en avançant, début en remontant) : la carte montre alors les totaux. Pendant l'animation, arcs et gouttes s'estompent et servent de rails. « Lire » au bout repart du début de la lecture. Changer de mode, de zone ou de sens arrête la lecture et revient au bout ; masquer les gouttes garde la date.
+- Dessin : un canvas dans un calque Leaflet propre (au-dessus des flux, sous les étiquettes et les infobulles, sans interaction), recalé sur le conteneur à chaque image, caché pendant l'animation du zoom (`leaflet-zoom-hide`). Ancres projetées en Web Mercator une fois ; les pixels viennent de `versConteneur` (`flux.js`), la transformation EPSG:3857 de Leaflet sans arrondi intermédiaire, avec l'échelle du zoom, `getPixelOrigin` et la position du coin du conteneur. Les centres des cercles sont arrondis au pixel comme ceux de Leaflet. (L'ancienne affinité, tirée de deux points arrondis par Leaflet, décalait points et cercles de 2 à 10 px selon le lieu et le zoom.)
 - Coût mesuré dans Edge sans fenêtre ni GPU : environ 38 ms par image en vue d'ensemble (51 703 paquets), dont 4 ms de calcul ; 2 ms pour Paris. Pour la base complète, il faudra un autre rendu (WebGL) ou moins de points.
 
 ### Sources et licences
@@ -246,9 +258,10 @@ Pied de page du site (`web/index.html`), à garder à jour :
 - Décès : Insee, Fichier des personnes décédées (data.gouv.fr), fichier de novembre 2026, Licence Ouverte 2.0 ; décès en opposition exclus, aucun nom conservé.
 - Codes des pays : Insee, Code officiel géographique 2026, Licence Ouverte 2.0.
 - Départements et collectivités : Etalab, Contours administratifs 2026, d'après IGN Admin Express COG, ODbL.
-- Pays et capitales : Natural Earth 1:50m, domaine public.
+- Pays : Natural Earth 1:50m, domaine public ; la Crimée y est rattachée à l'Ukraine.
 - `zones.geojson` est diffusé sous ODbL (base dérivée des contours Etalab).
 - Carte : Leaflet. Le contrôle d'attribution de la carte reprend en bref Etalab, l'IGN (ODbL) et Natural Earth.
+- Le pied de page tient sur une ligne (0,7 rem) ; le texte complet s'ouvre dessous (`<details>`).
 
 ## Architecture
 
@@ -259,15 +272,18 @@ Projet_webmapping_deces/
 ├── pyproject.toml            # dépendances et configuration de pytest
 ├── .gitignore                # exclut data/ (sauf data/ref/), web/data/*.json et web/data/*.geojson
 ├── .gitattributes            # LF forcé (Git pour Windows convertit en CRLF), sauf référentiels officiels et web/lib/
+├── docs/
+│   ├── comprendre.md         # le projet expliqué : architecture, parcours d'une personne, site, tests, glossaire
+│   └── regression.md         # commande de régression (OK ou ÉCHEC), vérifications visuelles, code à simplifier
 ├── data/
 │   ├── raw/                  # fichiers INSEE bruts (deces-2015.txt à deces-2025.txt, deces-2026-m11.txt) ; contours/ : sources des contours
 │   ├── ref/                  # communes.json (6.1.0), cas_speciaux.csv, v_pays_territoire_2026.csv,
-│   │                         # secours_natural_earth.csv, ancres_manuelles.csv
+│   │                         # secours_natural_earth.csv, ancres_manuelles.csv, transferts_natural_earth.csv
 │   └── interim/              # oppositions.csv, personnes-2026-m11.parquet (sans nom, avant oppositions),
 │                             # robustesse/ (un rapport CSV par fichier brut)
 ├── scripts/
 │   ├── telecharger_oppositions.py   # data.gouv.fr → data/interim/oppositions.csv
-│   ├── telecharger_contours.py      # Etalab et Natural Earth (pays, capitales) → data/raw/contours/, empreintes vérifiées
+│   ├── telecharger_contours.py      # Etalab et Natural Earth (pays) → data/raw/contours/, empreintes vérifiées
 │   └── servir.py                    # sert web/ en local, types MIME fixés
 ├── pipeline/
 │   ├── __init__.py
@@ -279,7 +295,7 @@ Projet_webmapping_deces/
 │   ├── oppositions.py        # formats INSEE et interne, jointure
 │   ├── paquets.py            # regroupement à une maille donnée
 │   ├── export.py             # JSON pour le site, écrit dans web/data/
-│   ├── contours.py           # contours et ancres (capitales, polylabel, manuelles) des zones → GeoJSON du site
+│   ├── contours.py           # contours (transferts, coupures) et ancres (centroïdes, manuelles) des zones → GeoJSON du site
 │   ├── robustesse.py         # diagnostic des fichiers bruts .txt → un rapport CSV par fichier
 │   └── principal.py          # preparer : brut → Parquet ; exporter : Parquet + oppositions → JSON ; contours ; robustesse
 ├── tests/
@@ -297,7 +313,7 @@ Projet_webmapping_deces/
 │   ├── test_principal.py     # chaîne sur le fichier d'essai (attendus.csv), Parquet, preparer, exporter, contours
 │   ├── test_robustesse.py    # diagnostic sur le fichier d'essai et ses variantes (CRLF, accents, lignes abîmées, lieu vide)
 │   ├── test_integration.py   # sur data/raw/deces-2026-m11.txt (chaîne et robustesse), sauté si le fichier est absent
-│   ├── test_web.py           # pied de page, Leaflet embarqué ; flux.js, la page, la frise et le seuil dans Edge ou Chrome sans fenêtre
+│   ├── test_web.py           # pied de page, Leaflet embarqué ; flux.js, la page, la frise, le seuil, les étiquettes et le tri dans Edge ou Chrome sans fenêtre
 │   └── web/test_flux.html    # tests de web/js/flux.js, lancés par test_web.py
 └── web/                      # seul dossier déployé sur alwaysdata
     ├── index.html            # panneau, carte, frise, pied de page des sources
@@ -342,17 +358,16 @@ Pour la première session, dans l'ordre, en s'arrêtant après chaque étape pou
 6. Table des pays INSEE vers ISO3, à partir de `v_pays_territoire_2026.csv` (colonne `CODEISO3`), avec ses tests.
 7. Contours et ancres des zones : `pipeline/contours.py`, ses tables de secours et d'ancres manuelles, ses tests.
 8. Carte Leaflet sans animation : fond, zones cliquables, choix du mode, cercles et arcs pondérés, pied de page des sources.
-9. Ancres des pays à leur capitale, recentrage sur la zone choisie, seuil de la vue d'ensemble ; frise du temps et animation des points dans les deux sens.
+9. Ancres des pays à leur capitale (remplacées depuis par les centroïdes), recentrage sur la zone choisie, seuil de la vue d'ensemble ; frise du temps et animation des points dans les deux sens.
 
-État au 15 décembre 2026 : étapes 1 à 9 faites, premier commit local « Prototype mensuel » sur `main`. Depuis, pas encore commités :
-- la commande `robustesse`, lancée sur les fichiers `.txt` de `data/raw/` (rapports dans `data/interim/robustesse/`) ;
-- la lecture des fins CRLF et des lignes en UTF-8 ou en Latin-1 ;
-- les lignes `(code, *)` des colonies et les anciens codes de pays de `cas_speciaux.csv` ;
-- la zone `NON_RENSEIGNE` ;
-- l'ancre de `PAYS:99432` à San Juan.
+État au 15 décembre 2026 : étapes 1 à 9 faites. Commits locaux sur `main` : « Prototype mensuel », puis « Robustesse des fichiers bruts, lecture CRLF et UTF-8, anciens codes ». Depuis, pas encore commités :
+- `DEP:20` (20990, ancré à Ajaccio) et les derniers anciens codes de pays (Arménie, Turkestan russe, Kamtchatka, Mandchourie, États malais, Hawaï, eaux internationales) ;
+- les ancres au centroïde du plus grand polygone, à la place des capitales, et `PAYS:99505` à Honolulu ;
+- la Crimée rattachée à l'Ukraine (`transferts_natural_earth.csv`) ;
+- le site revu : deux teintes (naissance, décès), cercles aux deux bouts, gouttes, rails gris, carrés des zones sans contour, étiquettes, encart de la vue d'ensemble, tableau triable et survol, légendes en 1-2-5, pied de page replié.
 
 - `web/data/paquets-2026-m11.json` : maille (1, 1), 51 703 paquets, 55 236 personnes (oppositions du 9 décembre 2026 : 11 exclues), 254 zones (99143 rejoint Chypre), 1,25 Mo (185 Ko compressé).
-- `web/data/zones.geojson` : 324 zones (109 françaises, 215 pays), dont 4 sans contour, et 21 entités de fond ; 2,0 Mo (641 Ko compressé), dont 82 % pour les pays.
+- `web/data/zones.geojson` : 326 zones (110 françaises, 216 pays), dont 6 sans contour, et 21 entités de fond ; 2,0 Mo (641 Ko compressé), dont 82 % pour les pays.
 
 Plus tard : « restés sur place » et « solde par zone », puis la base complète (export par zone, rendu de l'animation à revoir).
 

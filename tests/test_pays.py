@@ -109,7 +109,11 @@ def test_zones_pays_des_cas_speciaux(pays: dict[str, Pays]) -> None:
     with open(REF / "cas_speciaux.csv", encoding="utf-8", newline="") as f:
         zones = {r["zone"] for r in csv.DictReader(f) if r["zone"].startswith("PAYS:")} - {"PAYS:INCONNU"}
     assert zones
-    assert {z for z in zones if iso3_de_zone(z, pays) is None} == set()
+    # sans ISO3, une zone n'a ni contour ni capitale : il lui faut une ancre manuelle
+    with open(REF / "ancres_manuelles.csv", encoding="utf-8", newline="") as f:
+        ancrees = {r["zone"] for r in csv.DictReader(f)}
+    assert {z for z in zones if iso3_de_zone(z, pays) is None} - ancrees == set()
+    assert {z for z in zones if iso3_de_zone(z, pays) is None} == {"PAYS:99505"}  # Hawaï, ancré à Honolulu
 
 
 def test_zones_pays_du_fichier_essai(pays: dict[str, Pays]) -> None:

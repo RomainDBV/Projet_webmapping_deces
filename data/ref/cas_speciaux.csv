@@ -1,4 +1,5 @@
 code,libelle,zone,motif,statut
+20990,*,DEP:20,"Corse d'avant 1976 (« DEPARTEMENT 20 », « COMMUNE FICTIVE ») : ni 2A ni 2B, zone sans contour ancrée à Ajaccio",verifie
 91352,*,PAYS:99352,"Algérie française, département d'Alger (naissances avant 1962)",verifie
 92352,*,PAYS:99352,"Algérie française, département d'Oran",verifie
 93352,*,PAYS:99352,"Algérie française, département de Constantine",verifie
@@ -56,8 +57,13 @@ code,libelle,zone,motif,statut
 99141,*,PAYS:99109,"République démocratique allemande (RDA), ancien code absent du COG 2026 : Allemagne",verifie
 99142,*,PAYS:99109,"République fédérale d'Allemagne (RFA, Sarre comprise), ancien code absent du COG 2026 : Allemagne",verifie
 99143,*,PAYS:99254,"Chypre, ancien code (« CHYPRE EUROPE »)",verifie
+99146,*,PAYS:99252,"Arménie, ancien code absent du COG 2026",verifie
 99202,*,PAYS:99251,"Yémen du Nord (République arabe du Yémen), ancien code absent du COG 2026 : Yémen",verifie
 99209,*,PAYS:99123,"Sibérie, ancien code absent du COG 2026 : Russie",verifie
+99210,*,PAYS:99123,"Turkestan russe, ancien code absent du COG 2026 : Russie",verifie
+99211,*,PAYS:99123,"Kamtchatka, ancien code absent du COG 2026 : Russie",verifie
+99218,*,PAYS:99216,"Mandchourie, ancien code absent du COG 2026 : Chine",verifie
+99228,*,PAYS:99227,"États malais, ancien code absent du COG 2026 : Malaisie",verifie
 99233,*,PAYS:99251,"Yémen du Sud (Yémen démocratique), ancien code absent du COG 2026 : Yémen",verifie
 99244,*,PAYS:99243,"Viet Nam du Nord, aujourd'hui Viet Nam",verifie
 99245,*,PAYS:99243,"Viet Nam du Sud, aujourd'hui Viet Nam",verifie
@@ -68,5 +74,7 @@ code,libelle,zone,motif,statut
 99320,*,PAYS:99393,"Mozambique, ancien code (« EX-MOZAMBIQUE ») absent du COG 2026",verifie
 99325,*,PAYS:99350,"Tanger, Maroc",verifie
 99431,*,PAYS:99431,"Antilles néerlandaises, dissoutes en 2010 : garder telles quelles",a_decider
+99504,*,PAYS:99505,"Hawaï, ancien code absent du COG 2026 : territoires des États-Unis en Océanie, ancrés à Honolulu",verifie
+99901,*,INCONNU,"Ancien code absent du COG 2026 (eaux internationales), sans pays : inconnu",verifie
 99990,*,PAYS:INCONNU,Pays inconnu,verifie
 99999,*,PAYS:INCONNU,"Pas un code de pays : pays inconnu",verifie

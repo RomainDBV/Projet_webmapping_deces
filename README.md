@@ -21,7 +21,7 @@ python -m pytest                              # tests
 python scripts/telecharger_oppositions.py     # oppositions INSEE → data/interim/oppositions.csv
 python -m pipeline.principal preparer         # brut → data/interim/personnes-2026-m11.parquet
 python -m pipeline.principal exporter         # Parquet + oppositions → web/data/paquets-2026-m11.json
-python scripts/telecharger_contours.py        # contours Etalab, pays et capitales Natural Earth → data/raw/contours/
+python scripts/telecharger_contours.py        # contours Etalab et pays Natural Earth → data/raw/contours/
 python -m pipeline.principal contours         # contours et ancres → web/data/zones.geojson
 python scripts/servir.py                      # site en local : http://localhost:8000/
 python -m pipeline.principal robustesse       # data/raw/ → data/interim/robustesse/, un rapport CSV par fichier
@@ -52,10 +52,15 @@ aucun des deux n'est trouvé.
 Sur la carte : choisir un mode et une zone (la carte se recentre sur la zone et
 ses flux), régler en vue d'ensemble le seuil des arcs, puis lire la frise sous la
 carte : chaque personne avance de son lieu de naissance à son lieu de décès au fil
-de sa vie, en avançant ou en remontant le temps. L'état (mode, zone, boucles,
+de sa vie, en avançant ou en remontant le temps. Chaque zone a deux cercles, bleu
+pour les naissances et orange pour les décès, qui se vident ou se remplissent ;
+les personnes nées et mortes dans la même zone forment une goutte. Le tableau des
+flux se trie, et survoler une ligne allume son arc. L'état (mode, zone, gouttes,
 seuil, sens) tient dans l'adresse.
 
 Les contours des départements viennent des « Contours administratifs » d'Etalab
 (ODbL) : le pied de page du site cite les sources et `zones.geojson` reste sous ODbL.
-Les pays et leurs capitales (ancres des pays) viennent de Natural Earth.
+Les pays viennent de Natural Earth (domaine public), la Crimée étant rattachée à
+l'Ukraine. L'ancre de chaque zone est le centroïde de son plus grand polygone, ou
+une ancre manuelle (`data/ref/ancres_manuelles.csv`).
 Règles et décisions du projet : voir `CLAUDE.md`.

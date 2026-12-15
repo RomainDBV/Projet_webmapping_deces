@@ -104,15 +104,32 @@ test("paquets d'une zone, selon le mode", () => {
   leve(() => flux.paquetsDe(EXPORT, "restes", "DEP:59", true));
 });
 
-test("l'autre bout d'un mode, le sens de lecture et son bout d'arrivée", () => {
+test("l'autre bout d'un mode et le sens de lecture", () => {
   verifier(flux.autreBout("nes_ici"), "deces");
   verifier(flux.autreBout("morts_ici"), "naissance");
   verifier(flux.autreBout("ensemble"), "deces");
   verifier(flux.sensParDefaut("nes_ici"), "avancer");
   verifier(flux.sensParDefaut("morts_ici"), "remonter");
   verifier(flux.sensParDefaut("ensemble"), "avancer");
-  verifier(flux.boutDArrivee("avancer"), "deces");
-  verifier(flux.boutDArrivee("remonter"), "naissance");
+});
+
+test("repères de la vue d'ensemble", () => {
+  const tous = [f("DEP:59", "DEP:59", 8), f("PAYS:99352", "DEP:59", 4), f("DEP:62", "PAYS:99134", 2), f("PAYS:INCONNU", "DEP:59", 1)];
+  verifier(flux.reperes(tous), { personnes: 15, neesALEtranger: 5, mortesALEtranger: 2, memeZone: 8 });
+  verifier(flux.reperes([]), { personnes: 0, neesALEtranger: 0, mortesALEtranger: 0, memeZone: 0 });
+});
+
+test("tri du tableau : par nom ou par nombre, les plus forts d'abord à égalité", () => {
+  const noms = { "DEP:59": "Nord", "DEP:62": "Pas-de-Calais", "DEP:75": "Paris", "DEP:13": "Bouches-du-Rhône" };
+  const nomDe = (z) => noms[z];
+  const liste = [f("DEP:75", "DEP:59", 4), f("DEP:62", "DEP:59", 2), f("DEP:59", "DEP:13", 9), f("DEP:62", "DEP:13", 3)];
+  const couples = (l) => l.map((x) => `${x.naissance}>${x.deces}`);
+  verifier(couples(flux.trierFlux(liste, "poids", false)), ["DEP:59>DEP:13", "DEP:75>DEP:59", "DEP:62>DEP:13", "DEP:62>DEP:59"]);
+  verifier(couples(flux.trierFlux(liste, "poids", true)), ["DEP:62>DEP:59", "DEP:62>DEP:13", "DEP:75>DEP:59", "DEP:59>DEP:13"]);
+  // Nord, Paris, Pas-de-Calais ; à nom égal, le plus fort d'abord
+  verifier(couples(flux.trierFlux(liste, "naissance", true, nomDe)), ["DEP:59>DEP:13", "DEP:75>DEP:59", "DEP:62>DEP:13", "DEP:62>DEP:59"]);
+  verifier(couples(flux.trierFlux(liste, "deces", false, nomDe)), ["DEP:75>DEP:59", "DEP:62>DEP:59", "DEP:59>DEP:13", "DEP:62>DEP:13"]);
+  verifier(couples(liste)[0], "DEP:75>DEP:59"); // la liste reçue n'est pas modifiée
 });
 
 test("cercles : le poids de chaque zone au bout demandé", () => {
@@ -153,10 +170,12 @@ test("rayon : surface proportionnelle au poids", () => {
   verifier(flux.rayon(5, 0, 20), 2);
 });
 
-test("épaisseur : racine du poids, avec un minimum", () => {
+test("épaisseur : racine du poids, avec un minimum et un plafond", () => {
   verifier(flux.epaisseur(100, 100, 10), 10);
   verifier(flux.epaisseur(1, 100, 10), 1);
   verifier(flux.epaisseur(0, 100, 10), 0.75);
+  verifier(flux.epaisseur(1411, 164, 9), 9); // goutte du Nord, plus forte que son arc le plus fort
+  verifier(flux.epaisseur(5, 0, 9), 0.75);
 });
 
 test("courbe : de a à b, bombée à gauche du trajet", () => {
@@ -183,13 +202,43 @@ test("point de contrôle et point de la courbe à une fraction donnée", () => {
   }
 });
 
-test("boucle posée au-dessus de l'ancre, parcourue depuis l'ancre", () => {
-  verifier(flux.centreDeBoucle([100, 50], 10), [100, 40]);
+test("goutte : part de l'ancre et y revient, renflée vers le haut, penchée à gauche", () => {
   const proche = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) < 1e-9;
-  verifier(proche(flux.pointDeBoucle([100, 50], 10, 0), [100, 50]), true);
-  verifier(proche(flux.pointDeBoucle([100, 50], 10, 0.25), [90, 40]), true);
-  verifier(proche(flux.pointDeBoucle([100, 50], 10, 0.5), [100, 30]), true);
-  verifier(proche(flux.pointDeBoucle([100, 50], 10, 1), [100, 50]), true);
+  const ancre = [100, 50];
+  verifier(proche(flux.pointDeGoutte(ancre, 0), ancre), true);
+  verifier(proche(flux.pointDeGoutte(ancre, 1), ancre), true);
+  // le sommet, à mi-parcours, est sur l'axe, aux trois quarts de la longueur
+  const { longueur, inclinaison } = flux.GOUTTE;
+  const sommet = flux.pointDeGoutte(ancre, 0.5);
+  verifier(proche(sommet, [100 - 0.75 * longueur * Math.sin(inclinaison), 50 - 0.75 * longueur * Math.cos(inclinaison)]), true);
+  verifier(sommet[0] < 100 && sommet[1] < 50, true); // au-dessus (y vers le bas) et à gauche
+  // aller et retour de part et d'autre de l'axe
+  const aller = flux.pointDeGoutte(ancre, 0.2);
+  const retour = flux.pointDeGoutte(ancre, 0.8);
+  // côté de l'axe : signe de la projection sur la perpendiculaire (cos, −sin)
+  const cote = (p) => Math.sign((p[0] - 100) * Math.cos(inclinaison) - (p[1] - 50) * Math.sin(inclinaison));
+  verifier(cote(aller) === -cote(retour), true);
+  const trace = flux.courbeDeGoutte(ancre, flux.GOUTTE, 4);
+  verifier(trace.length, 5);
+  verifier(proche(trace[2], sommet), true);
+  const sortie = [0, 0];
+  verifier(flux.pointDeGoutte(ancre, 0.3, flux.GOUTTE, sortie) === sortie, true);
+});
+
+test("mètres de Web Mercator → pixels, comme Leaflet (EPSG:3857), sans arrondi", () => {
+  const echelle = 256 * 2 ** 4;
+  verifier(flux.pixelDuMonde([0, 0], echelle), [2048, 2048]);
+  const demiTour = Math.PI * 6378137; // 180° de longitude
+  verifier(flux.pixelDuMonde([demiTour, -demiTour], echelle), [4096, 4096]);
+  // Paris, à 4 décimales près des mètres : pas d'arrondi au pixel
+  const paris = [261845.7, 6250564.3];
+  const [x, y] = flux.pixelDuMonde(paris, 256 * 2 ** 7.5);
+  verifier(Math.abs(x - Math.round(x)) > 1e-6 || Math.abs(y - Math.round(y)) > 1e-6, true);
+  const vue = { echelle: 256 * 2 ** 7.5, decalage: [1000.25, 2000.75] };
+  const libre = flux.versConteneur(paris, vue);
+  verifier(Math.abs(libre[0] - (x - 1000.25)) < 1e-9 && Math.abs(libre[1] - (y - 2000.75)) < 1e-9, true);
+  const arrondi = flux.versConteneur(paris, vue, true);
+  verifier(arrondi, [Math.round(x) - 1000.25, Math.round(y) - 2000.75]);
 });
 
 test("milieu d'une période et bornes de la frise", () => {
@@ -223,13 +272,23 @@ test("comptes à une date : leur somme est le nombre de personnes", () => {
   verifier(flux.comptesA(paquets, maille, 24311), { aNaitre: 0, enVie: 0, mortes: 16 });
 });
 
-test("cumuls par zone : morts au lieu de décès en avançant, à naître au lieu de naissance en remontant", () => {
+test("disques aux deux bouts : à naître au lieu de naissance, mortes au lieu de décès", () => {
   const { paquets, maille } = EXPORT;
   const trie = (m) => [...m].sort((a, b) => a[0] - b[0]);
-  verifier(trie(flux.cumulsA(paquets, maille, 24311, "avancer")), [[0, 15], [1, 1]]);
-  verifier(trie(flux.cumulsA(paquets, maille, 24000, "avancer")), []);
-  verifier(trie(flux.cumulsA(paquets, maille, 23250, "remonter")), [[0, 1], [2, 4], [3, 1]]);
-  verifier(trie(flux.cumulsA(paquets, maille, 23000, "remonter")), [[0, 9], [1, 2], [2, 4], [3, 1]]);
+  const a = (t) => {
+    const { naissance, deces } = flux.cumulsA(paquets, maille, t);
+    return [trie(naissance), trie(deces)];
+  };
+  verifier(a(23000), [[[0, 9], [1, 2], [2, 4], [3, 1]], []]); // personne n'est né
+  verifier(a(23250), [[[0, 1], [2, 4], [3, 1]], []]);
+  verifier(a(24000), [[], []]); // toutes en vie
+  verifier(a(24311), [[], [[0, 15], [1, 1]]]); // toutes mortes
+  // à chaque date : à naître + en vie + mortes = toutes les personnes
+  for (const t of [23000, 23250, 24000, 24311]) {
+    const { naissance, deces } = flux.cumulsA(paquets, maille, t);
+    const somme = (m) => [...m.values()].reduce((s, v) => s + v, 0);
+    verifier(somme(naissance) + flux.comptesA(paquets, maille, t).enVie + somme(deces), 16);
+  }
 });
 
 test("mois à la française", () => {
@@ -238,11 +297,40 @@ test("mois à la française", () => {
   verifier(flux.formaterMois(1916 * 12 + 11.99), "décembre 1916");
 });
 
-test("valeurs de légende", () => {
-  verifier(flux.valeursDeLegende(1411), [1411, 400, 90]);
-  verifier(flux.valeursDeLegende(3), [3, 1]);
+test("arrondi dans la suite 1-2-5", () => {
+  verifier([1, 1.5, 2, 4.9, 5, 9.99, 10, 19, 20, 49, 50, 99, 100, 1000, 2989].map(flux.arrondi125), [1, 1, 2, 2, 5, 5, 10, 10, 20, 20, 50, 50, 100, 1000, 2000]);
+  verifier(flux.arrondi125(0.3), 1);
+  verifier(flux.arrondi125(1e6), 1e6);
+});
+
+test("valeurs de légende : rondes, de la suite 1-2-5", () => {
+  verifier(flux.valeursDeLegende(1411), [1000, 200, 50]);
+  verifier(flux.valeursDeLegende(2989), [2000, 500, 100]);
+  verifier(flux.valeursDeLegende(164), [100, 20, 10]);
+  verifier(flux.valeursDeLegende(3), [2, 1]);
   verifier(flux.valeursDeLegende(1), [1]);
   verifier(flux.valeursDeLegende(0), []);
+});
+
+test("parts à la française", () => {
+  verifier(flux.formaterPart(0.126), "13\u00a0%");
+  verifier(flux.formaterPart(1), "100\u00a0%");
+});
+
+test("étiquettes : les plus gros d'abord, sans chevauchement, dans le cadre", () => {
+  const c = (nom, x, y, r) => ({ nom, x, y, r, largeur: 60, hauteur: 16 });
+  const placees = flux.placerEtiquettes([c("A", 100, 100, 10), c("B", 110, 110, 4), c("C", 300, 100, 5), c("D", 790, 50, 5)], [800, 600]);
+  verifier(placees.map((p) => [p.nom, p.gauche, p.haut]), [
+    ["A", 113, 92], // à droite de son cercle
+    ["B", 43, 102], // à droite, elle chevaucherait A : à gauche
+    ["C", 308, 92],
+    ["D", 722, 42], // à droite, elle sortirait du cadre : à gauche
+  ]);
+  // C est bloquée à droite par A et à gauche par B : pas d'étiquette
+  const serrees = [c("A", 100, 100, 10), c("B", 100, 104, 10), c("C", 100, 96, 10)];
+  verifier(flux.placerEtiquettes(serrees, [800, 600]).map((p) => p.nom), ["A", "B"]);
+  verifier(flux.placerEtiquettes([c("A", 100, 100, 10), c("C", 300, 100, 5)], [800, 600], 1).length, 1);
+  verifier(flux.placerEtiquettes([c("Hors", 100, 5, 4)], [800, 600]), []);
 });
 
 test("nombres à la française", () => {
