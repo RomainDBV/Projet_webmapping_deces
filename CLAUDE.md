@@ -50,7 +50,7 @@ docs/        la documentation, ci-dessous
 - `docs/comprendre.md` : le projet expliqué, du fichier brut à la carte.
 - `docs/regression.md` : commande de régression, vérifications visuelles, code à simplifier.
 - `docs/tests.md` : les tests et leurs cas.
-- `docs/deploiement.md` : mise en ligne sur alwaysdata (site statique, SFTP), mise à jour, vérifications une fois en ligne.
+- `docs/deploiement.md` : mise en ligne sur alwaysdata (site statique, par SFTP ou par un clone git du dépôt GitHub), mise à jour, vérifications une fois en ligne.
 
 ## Conventions essentielles
 

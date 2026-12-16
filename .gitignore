@@ -6,6 +6,23 @@
 /web/data/*.json
 /web/data/*.geojson
 
+# Données hors de data/, par erreur : fichiers INSEE, Parquet, archives
+deces-*.txt
+*.parquet
+*.zip
+
+# Fichiers sensibles : identifiants, clés, réglages locaux
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+sitemanager.xml
+recentservers.xml
+.claude/settings.local.json
+*.log
+
 # Python
 __pycache__/
 *.py[cod]
