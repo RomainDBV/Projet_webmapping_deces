@@ -43,7 +43,7 @@ Les fichiers INSEE bruts vont dans `data/raw/` (non suivis par git).
 `tests/test_regression.py` vérifie les chiffres de contrôle sur
 `data/raw/deces-2026-m11.txt` ; il est sauté si ce fichier ou les sources des
 contours (`data/raw/contours/`) sont absents. Les autres tests portent sur le
-fichier d'essai (`docs/tests.md`).
+fichier d'essai (`tests/fixtures/`).
 
 Les fichiers de `web/data/` sont générés : les régénérer avant de déployer.
 Le site est le dossier `web/` seul, statique, avec Leaflet et les polices (Roboto,
@@ -67,6 +67,6 @@ Les contours des départements viennent des « Contours administratifs » d'Etal
 Les pays viennent de Natural Earth (domaine public), la Crimée étant rattachée à
 l'Ukraine. L'ancre de chaque zone est le centroïde de son plus grand polygone, ou
 une ancre manuelle (`data/ref/ancres_manuelles.csv`).
-Règles et décisions du projet : l'essentiel dans `CLAUDE.md`, le détail dans `docs/decisions.md` ;
-le fichier INSEE et sa robustesse dans `docs/robustesse.md`.
-Mise en ligne sur alwaysdata : `docs/deploiement.md`.
+Règles et décisions du projet : l'essentiel dans `CLAUDE.md`. La documentation détaillée
+(décisions, fichier INSEE et robustesse, tests, mise en ligne sur alwaysdata) n'est pas
+publiée dans ce dépôt.

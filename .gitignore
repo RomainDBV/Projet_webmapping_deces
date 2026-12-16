@@ -2,6 +2,9 @@
 /data/*
 !/data/ref/
 
+# Documentation : gardée sur le disque, jamais sur GitHub
+/docs/
+
 # Données du site : générées par python -m pipeline.principal exporter et contours
 /web/data/*.json
 /web/data/*.geojson
