@@ -1,6 +1,7 @@
 # Données : rien n'est suivi, sauf les référentiels
 /data/*
 !/data/ref/
+/.claude/
 
 # Documentation : gardée sur le disque, jamais sur GitHub
 /docs/
