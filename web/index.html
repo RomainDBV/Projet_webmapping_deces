@@ -4,17 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Trajectoires de vie : décès enregistrés en novembre 2026</title>
+<link rel="preload" href="lib/roboto/roboto-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="lib/leaflet/leaflet.css">
 <link rel="stylesheet" href="css/carte.css">
 <script src="lib/leaflet/leaflet.js" defer></script>
 <script type="module" src="js/carte.js"></script>
 </head>
 <body>
-<div class="mise-en-page">
-  <aside class="panneau" aria-label="Commandes, résumé et légende">
-    <h1>Trajectoires de vie</h1>
-    <p class="sous-titre">Personnes dont le décès a été enregistré par l'Insee en novembre 2026, de leur lieu de naissance à leur lieu de décès.</p>
+<header class="entete">
+  <h1>Trajectoires de vie</h1>
+  <p>D'où viennent les personnes mortes en France, et où meurent celles qui y sont nées, d'après le fichier des personnes décédées de l'Insee (décès enregistrés en novembre 2026).</p>
+</header>
 
+<div class="mise-en-page">
+  <aside class="panneau" aria-label="Commandes, réglages, résumé et légende">
     <fieldset class="modes">
       <legend>Mode</legend>
       <label><input type="radio" name="mode" value="nes_ici" autocomplete="off"> Nées ici : où sont-elles mortes ?</label>
@@ -22,17 +25,63 @@
       <label><input type="radio" name="mode" value="ensemble" autocomplete="off"> Vue d'ensemble</label>
     </fieldset>
 
-    <label class="champ"><span>Zone (ou cliquer sur la carte)</span>
-      <select id="choix-zone" autocomplete="off"><option value="">Choisir une zone</option></select>
+    <label class="champ"><span>Zone</span>
+      <select id="choix-zone" autocomplete="off"><option value="">Cliquer sur la carte ou choisir ici</option></select>
     </label>
 
-    <label class="case"><input type="checkbox" id="boucles" autocomplete="off"> Nées et mortes dans la même zone (gouttes)</label>
+    <section class="reglages" aria-labelledby="titre-reglages">
+      <h2 id="titre-reglages">Réglages</h2>
+      <div class="ligne">
+        <label class="case"><input type="checkbox" id="boucles" autocomplete="off"> Personnes nées et mortes dans la même zone</label>
+        <button type="button" class="aide" aria-label="Explication" data-aide="Une personne née et morte dans la même zone ne passe d'aucune zone à une autre : elle suit une goutte posée sur sa zone. Masquées, ces personnes sortent aussi des cercles, du tableau et des totaux.">?</button>
+      </div>
+      <label class="case"><input type="checkbox" id="tracer" autocomplete="off"> Tracer les flux</label>
 
-    <div class="champ" id="bloc-seuil" hidden>
-      <label for="seuil">Arcs tracés : flux d'au moins <output id="valeur-seuil" for="seuil"></output> personnes</label>
-      <input type="range" id="seuil" min="0" step="1" autocomplete="off">
-      <p class="note" id="nombre-arcs"></p>
-    </div>
+      <div class="curseur">
+        <div class="ligne">
+          <label for="seuil">Seuil : <output id="valeur-seuil" for="seuil"></output> personnes par flux</label>
+          <button type="button" class="aide" aria-label="Explication" data-aide="Un flux réunit les personnes nées dans une même zone et mortes dans une même zone. Seuls les flux d'au moins ce nombre de personnes sont affichés, sur la carte comme dans le tableau, les cercles et l'animation.">?</button>
+        </div>
+        <input type="range" id="seuil" min="0" step="1" autocomplete="off">
+      </div>
+      <div class="curseur">
+        <div class="ligne">
+          <label for="max">Nombre maximum de flux : <output id="valeur-max" for="max"></output></label>
+          <button type="button" class="aide" aria-label="Explication" data-aide="Au-delà de ce nombre, seuls les flux les plus forts sont gardés, et tout l'affichage suit ce choix.">?</button>
+        </div>
+        <input type="range" id="max" min="0" step="1" autocomplete="off">
+      </div>
+      <p class="note" id="nombre-flux"></p>
+
+      <details class="apparence">
+        <summary>Apparence</summary>
+        <div class="curseur">
+          <label for="cercles">Taille des cercles : <output id="valeur-cercles" for="cercles"></output></label>
+          <input type="range" id="cercles" data-apparence="cercles" autocomplete="off">
+        </div>
+        <div class="curseur">
+          <label for="epaisseur">Épaisseur des flux : <output id="valeur-epaisseur" for="epaisseur"></output></label>
+          <input type="range" id="epaisseur" data-apparence="epaisseur" autocomplete="off">
+        </div>
+        <div class="curseur">
+          <label for="opacite">Opacité des flux : <output id="valeur-opacite" for="opacite"></output></label>
+          <input type="range" id="opacite" data-apparence="opacite" autocomplete="off">
+        </div>
+        <div class="curseur">
+          <label for="courbure">Courbure des flux : <output id="valeur-courbure" for="courbure"></output></label>
+          <input type="range" id="courbure" data-apparence="courbure" autocomplete="off">
+        </div>
+        <div class="curseur">
+          <label for="personnes">Taille des personnes : <output id="valeur-personnes" for="personnes"></output></label>
+          <input type="range" id="personnes" data-apparence="personnes" autocomplete="off">
+        </div>
+        <div class="curseur">
+          <label for="noms">Noms de zones : <output id="valeur-noms" for="noms"></output></label>
+          <input type="range" id="noms" data-apparence="noms" autocomplete="off">
+        </div>
+      </details>
+      <button type="button" id="par-defaut">Réglages par défaut</button>
+    </section>
 
     <p id="erreur" role="alert"></p>
     <section id="resume" aria-live="polite"></section>
@@ -44,6 +93,7 @@
     <section class="frise" aria-label="Frise du temps">
       <button type="button" id="lecture" disabled></button>
       <output id="date" for="temps">—</output>
+      <button type="button" class="aide" aria-label="Explication" data-aide="Chaque personne part au milieu de son mois de naissance et arrive au milieu de son mois de décès. Une date incomplète est complétée : jour inconnu au 1er du mois, mois inconnu en janvier.">?</button>
       <input type="range" id="temps" step="1" aria-label="Date" autocomplete="off" disabled>
       <label>Sens
         <select id="sens" autocomplete="off">
@@ -68,7 +118,6 @@
     <button type="button" id="replier-flux" aria-expanded="true" aria-controls="contenu-flux" title="Replier le tableau des flux">Replier ›</button>
     <div id="contenu-flux">
       <h2>Flux affichés</h2>
-      <p class="note">Les arcs et les gouttes de la carte. Survoler une ligne allume son tracé.</p>
       <table id="tableau">
         <caption></caption>
         <thead><tr>
@@ -84,7 +133,7 @@
 
 <footer class="sources">
   <details>
-    <summary>Sources : Insee (décès, Licence Ouverte 2.0), Etalab et IGN (contours, ODbL), Natural Earth (domaine public), Leaflet.</summary>
+    <summary>Sources : Insee (décès, Licence Ouverte 2.0), Etalab et IGN (contours, ODbL), Natural Earth (domaine public), Leaflet, polices Roboto et Merriweather.</summary>
     <p>
       Décès : Insee, <a href="https://www.data.gouv.fr/datasets/fichier-des-personnes-decedees">Fichier des personnes décédées</a>, fichier de novembre 2026, Licence Ouverte 2.0 ; les décès dont la rediffusion fait l'objet d'une opposition auprès de l'Insee sont exclus, et aucun nom n'est conservé.
       Codes des pays : Insee, Code officiel géographique 2026, Licence Ouverte 2.0.
@@ -92,6 +141,7 @@
       Pays : <a href="https://www.naturalearthdata.com/">Natural Earth</a>, 1:50m, domaine public ; la Crimée y est rattachée à l'Ukraine.
       Les contours de cette carte (<a href="data/zones.geojson">zones.geojson</a>) sont diffusés sous <a href="https://opendatacommons.org/licenses/odbl/">ODbL</a>.
       Carte : <a href="https://leafletjs.com/">Leaflet</a>.
+      Polices : Roboto et Merriweather, SIL Open Font License 1.1, servies avec le site.
     </p>
   </details>
 </footer>

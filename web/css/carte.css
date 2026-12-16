@@ -1,3 +1,78 @@
+/* Polices servies avec le site (pas de CDN) : Roboto pour le texte, Merriweather pour les
+   titres, fichiers de Fontsource 5.3.1 (npm), SIL Open Font License 1.1 (lib/*/LICENSE).
+   Le sous-ensemble latin-ext n'est chargé que si une page en a besoin (unicode-range). */
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../lib/roboto/roboto-latin-400-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("../lib/roboto/roboto-latin-ext-400-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../lib/roboto/roboto-latin-500-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("../lib/roboto/roboto-latin-ext-500-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../lib/roboto/roboto-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Roboto";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../lib/roboto/roboto-latin-ext-700-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Merriweather";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../lib/merriweather/merriweather-latin-700-normal.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: "Merriweather";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("../lib/merriweather/merriweather-latin-ext-700-normal.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 /* Couleurs par rôle ; carte.js relit les variables de la carte à chaque changement de thème.
    Deux teintes pour les deux bouts du trajet, bleu (naissance) et orange (décès), validées
    pour les daltonismes (ΔE ≥ 25 sous protanopie, deutéranopie et tritanopie) et à 3:1 au
@@ -72,7 +147,11 @@ body {
   flex-direction: column;
   background: var(--page);
   color: var(--texte);
-  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 14px/1.45 Roboto, system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+strong {
+  font-weight: 700;
 }
 
 a {
@@ -93,21 +172,41 @@ a {
   border-right: 1px solid var(--bordure);
 }
 
+h1,
+h2 {
+  font-family: Merriweather, Georgia, "Times New Roman", serif;
+  font-weight: 700;
+}
+
 h1 {
-  margin: 0 0 0.25rem;
-  font-size: 1.35rem;
-  font-weight: 600;
+  margin: 0;
+  font-size: 1.2rem;
 }
 
 h2 {
-  margin: 0 0 0.35rem;
-  font-size: 1.05rem;
-  font-weight: 600;
+  margin: 0 0 0.4rem;
+  font-size: 0.95rem;
 }
 
-.sous-titre,
 .note {
   margin: 0 0 1rem;
+  color: var(--texte-2);
+}
+
+/* Bandeau du haut : le titre, et la phrase qui dit ce que montre la carte. */
+.entete {
+  flex: none;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 1rem;
+  padding: 0.55rem 1.25rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--bordure);
+}
+
+.entete p {
+  margin: 0;
   color: var(--texte-2);
 }
 
@@ -169,14 +268,95 @@ input[type="range"] {
   accent-color: var(--lien);
 }
 
-#seuil {
-  display: block;
-  width: 100%;
-  margin: 0.35rem 0 0.25rem;
+/* Réglages : cases, curseurs (libellé et valeur au-dessus), apparence repliée. */
+.reglages {
+  margin: 1rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid var(--filet);
 }
 
-#bloc-seuil .note {
-  margin-bottom: 0.5rem;
+.ligne {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+}
+
+.ligne > label {
+  flex: 0 1 auto;
+}
+
+.curseur {
+  margin: 0.5rem 0 0.25rem;
+}
+
+.curseur label {
+  display: block;
+}
+
+.curseur output {
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.curseur input[type="range"] {
+  display: block;
+  width: 100%;
+  margin: 0.25rem 0 0;
+}
+
+#nombre-flux {
+  margin: 0.25rem 0 0.5rem;
+}
+
+.apparence {
+  margin: 0.25rem 0 0.75rem;
+}
+
+.apparence .curseur {
+  margin-top: 0.4rem;
+}
+
+#par-defaut {
+  min-width: 0;
+  padding: 0.25rem 0.6rem;
+  font-size: 0.85rem;
+}
+
+/* Bouton « ? » : son explication s'affiche dans la bulle (aide.js) au survol ou au focus. */
+.aide {
+  flex: none;
+  min-width: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0 0 0 0.2rem;
+  padding: 0;
+  border: 1px solid var(--texte-2);
+  border-radius: 50%;
+  background: none;
+  color: var(--texte-2);
+  font: 500 0.7rem/1 Roboto, system-ui, sans-serif;
+  vertical-align: 0.1em;
+  cursor: help;
+}
+
+.aide:hover,
+.aide:focus-visible {
+  border-color: var(--texte);
+  color: var(--texte);
+}
+
+.bulle {
+  position: fixed;
+  z-index: 2000;
+  max-width: 18rem;
+  padding: 0.45rem 0.65rem;
+  border-radius: 4px;
+  background: var(--texte);
+  color: var(--surface);
+  font-size: 0.8rem;
+  line-height: 1.4;
+  pointer-events: none;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2);
 }
 
 #erreur:not(:empty) {
@@ -298,6 +478,10 @@ th {
   font-weight: 500;
 }
 
+.panneau-flux h2 {
+  margin-top: 0.25rem;
+}
+
 th button {
   min-width: 0;
   padding: 0;
@@ -403,8 +587,8 @@ th.nombre {
 }
 
 #date {
-  min-width: 8.5rem;
-  font-weight: 600;
+  min-width: 8rem;
+  font-weight: 500;
 }
 
 #temps {
@@ -446,7 +630,7 @@ th.nombre {
 }
 
 .leaflet-tooltip strong {
-  font-weight: 600;
+  font-weight: 700;
 }
 
 /* Étiquettes des plus gros cercles : texte à l'encre, liseré couleur de la mer pour rester
@@ -486,6 +670,10 @@ th.nombre {
 @media (max-width: 50rem) {
   body {
     height: auto;
+  }
+
+  .entete {
+    padding: 0.5rem 1rem;
   }
 
   .mise-en-page {

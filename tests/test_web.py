@@ -1,9 +1,10 @@
-"""Le site : page statique (sources, Leaflet local), règles de web/js/flux.js, page de la carte.
+"""Le site : page statique (sources, Leaflet et polices locales), règles de web/js/flux.js,
+page de la carte et ses interactions.
 
 Les tests JavaScript tournent dans Edge ou Chrome sans fenêtre (--dump-dom), servis par
 un petit serveur local qui ne sert que web/ et tests/web/ ; ils sont sautés si aucun
 navigateur n'est trouvé (variable NAVIGATEUR pour en désigner un). La page de la carte
-lit les fichiers générés de web/data/ : son test est sauté s'ils sont absents.
+lit les fichiers générés de web/data/ : ses tests sont sautés s'ils sont absents.
 """
 
 from __future__ import annotations
@@ -29,7 +30,7 @@ PAQUETS = WEB / "data" / "paquets-2026-m11.json"
 ZONES = WEB / "data" / "zones.geojson"
 SERVIS = {"/web/": WEB, "/tests/web/": RACINE / "tests" / "web"}
 TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-         ".geojson": "application/geo+json", ".png": "image/png", ".svg": "image/svg+xml"}
+         ".geojson": "application/geo+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
 CANDIDATS = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",
@@ -102,15 +103,22 @@ def _texte(dom: str, identifiant: str) -> str:
 
 
 def test_page_statique() -> None:
-    """Pied de page : les sources et leurs licences (obligation de l'ODbL) ; Leaflet servi en local."""
+    """Pied de page : les sources et leurs licences (obligation de l'ODbL) ; Leaflet et les polices
+    servis en local, avec leur licence ; aucune adresse extérieure dans la feuille de style."""
     page = (WEB / "index.html").read_text(encoding="utf-8")
+    style = (WEB / "css" / "carte.css").read_text(encoding="utf-8")
     pied = re.search(r"<footer.*?</footer>", page, re.S)
     assert pied, "pas de pied de page"
     for attendu in ("Insee", "Fichier des personnes décédées", "Licence Ouverte 2.0", "opposition", "Etalab", "IGN",
-                    "Admin Express", "ODbL", "Natural Earth", "domaine public", "Leaflet"):
+                    "Admin Express", "ODbL", "Natural Earth", "domaine public", "Leaflet", "Roboto", "Merriweather",
+                    "Open Font License"):
         assert attendu in pied.group(0), attendu
-    assert (WEB / "lib" / "leaflet" / "LICENSE").exists()
+    for bibliotheque in ("leaflet", "roboto", "merriweather"):
+        assert (WEB / "lib" / bibliotheque / "LICENSE").exists(), bibliotheque
+    polices = re.findall(r'url\("\.\./(lib/[^"]+\.woff2)"\)', style)
+    assert polices and all((WEB / police).exists() for police in polices)
     assert "lib/leaflet/leaflet.js" in page and "unpkg" not in page and "cdn" not in page.lower()
+    assert "googleapis" not in page + style and "http" not in style
 
 
 # --- JavaScript ----------------------------------------------------------------------
@@ -139,9 +147,11 @@ def _nombre(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
-def _affichage(mode: str, zone: str | None, seuil: int) -> list[list[int]]:
-    """Les paquets que la page doit afficher, recalculés ici sans le JavaScript : gouttes masquées
-    (défaut), deux bouts ancrés, et en vue d'ensemble des flux d'au moins `seuil` personnes."""
+def _affichage(mode: str, zone: str | None) -> tuple[list[list[int]], int]:
+    """Les paquets que la page doit afficher avec les réglages par défaut, recalculés ici sans le
+    JavaScript, et le nombre de flux candidats (avant le seuil) : gouttes masquées, deux bouts
+    ancrés, en vue d'ensemble les flux de la zone s'il y en a une, flux d'au moins 10 personnes en
+    vue d'ensemble (1 pour une zone), 1 000 flux au plus."""
     export = json.loads(PAQUETS.read_text(encoding="utf-8"))
     entites = json.loads(ZONES.read_text(encoding="utf-8"))["features"]
     ancrees = {e["properties"]["zone"] for e in entites if e["properties"]["zone"] and e["properties"]["ancre"]}
@@ -151,13 +161,15 @@ def _affichage(mode: str, zone: str | None, seuil: int) -> list[list[int]]:
         p for p in export["paquets"]
         if p[0] != p[1] and p[0] in rangs and p[1] in rangs
         and (mode != "nes_ici" or p[0] == rang) and (mode != "morts_ici" or p[1] == rang)
+        and (mode != "ensemble" or rang is None or rang in (p[0], p[1]))
     ]
     poids: dict[tuple[int, int], int] = {}
     for p in paquets:
         poids[(p[0], p[1])] = poids.get((p[0], p[1]), 0) + p[5]
-    if mode == "ensemble":
-        paquets = [p for p in paquets if poids[(p[0], p[1])] >= seuil]
-    return paquets
+    seuil = 10 if mode == "ensemble" else 1
+    gardes = {couple for couple, n in poids.items() if n >= seuil}
+    assert len(gardes) <= 1000, "le maximum par défaut couperait : refaire ce calcul"
+    return [p for p in paquets if (p[0], p[1]) in gardes], len(poids)
 
 
 @avec_navigateur
@@ -166,14 +178,15 @@ def _affichage(mode: str, zone: str | None, seuil: int) -> list[list[int]]:
     "adresse, mode, zone",
     [
         pytest.param("", "ensemble", None, id="vue d'ensemble par défaut : seuil 10, gouttes masquées"),
+        pytest.param("#zone=DEP:13", "ensemble", "DEP:13", id="vue d'ensemble des Bouches-du-Rhône : leurs seuls flux"),
         pytest.param("#mode=nes_ici&zone=DEP:75", "nes_ici", "DEP:75", id="Paris, nées ici"),
         pytest.param("#mode=morts_ici&zone=DEP:13", "morts_ici", "DEP:13", id="Bouches-du-Rhône, mortes ici : en remontant, le cercle de départ est plein"),
     ],
 )
 def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str, zone: str | None) -> None:
-    """Un seul filtre : résumé, tableau, nombre d'arcs et compteurs donnent les mêmes personnes.
+    """Un seul filtre : résumé, tableau, nombre de flux et compteurs donnent les mêmes personnes.
     La frise s'ouvre au dernier mois, toutes mortes : en remontant, c'est le début de la lecture."""
-    paquets = _affichage(mode, zone, seuil=10)
+    paquets, candidats = _affichage(mode, zone)
     total = sum(p[5] for p in paquets)
     couples = {(p[0], p[1]) for p in paquets}
     dom = _dom(f"{serveur}/web/index.html{adresse}", tmp_path)
@@ -184,9 +197,23 @@ def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str,
     dernier = max(p[3] for p in paquets)
     assert _simple(_texte(dom, "date")) == f"{MOIS[dernier % 12]} {dernier // 12}"
     assert f"0 en vie, {_nombre(total)} mortes, 0 pas encore nées" in _simple(_texte(dom, "compteurs"))
-    assert "Déjà mortes, à la date de la frise" in _simple(_texte(dom, "legende"))
-    if mode == "ensemble":
-        assert _simple(_texte(dom, "nombre-arcs")).startswith(f"{_nombre(len(couples))} arcs tracés")
-        assert not re.search(r'id="bloc-seuil"[^>]*\bhidden\b', dom)
-    else:
-        assert re.search(r'id="bloc-seuil"[^>]*\bhidden\b', dom)  # le seuil ne sert qu'en vue d'ensemble
+    assert "Déjà mortes à cette date" in _simple(_texte(dom, "legende"))
+    assert _simple(_texte(dom, "nombre-flux")) == f"{_nombre(len(couples))} flux affichés sur {_nombre(candidats)}"
+    assert _simple(_texte(dom, "valeur-seuil")) == ("10" if mode == "ensemble" else "1")  # le seuil par défaut du mode
+    assert _simple(_texte(dom, "valeur-max")) == "tous"  # moins de 1 000 flux : le maximum ne coupe rien
+    visibles = re.sub(r"<script.*?</script>|<[^>]+>", " ", dom, flags=re.S)
+    visibles += " ".join(re.findall(r'(?:data-aide|aria-label|title)="([^"]*)"', dom))  # infobulles et libellés
+    for mot in ("arc", "arcs", "paquet", "paquets", "point", "points"):  # vocabulaire : flux, personnes, zone
+        assert not re.search(rf"\b{mot}\b", visibles, re.I), mot
+
+
+@avec_navigateur
+@avec_donnees
+def test_interactions_de_la_carte(serveur: str, tmp_path: Path) -> None:
+    """Clics de souris dans un cadre : clic dans la mer (désélectionne), sur une zone (la choisit),
+    repli et réouverture du panneau des flux (la carte et l'animation prennent la place) ;
+    infobulle « ? » ; polices servies avec le site. Voir tests/web/test_carte.html."""
+    resultat = _texte(_dom(f"{serveur}/tests/web/test_carte.html", tmp_path), "resultat")
+    echecs = [ligne for ligne in resultat.splitlines() if ligne.startswith("ECHEC")]
+    assert echecs == []
+    assert re.search(r"BILAN \d+ réussis, 0 échecs", resultat), resultat

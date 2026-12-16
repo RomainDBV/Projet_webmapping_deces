@@ -1,6 +1,6 @@
 // Calculs de la carte, sans Leaflet ni DOM : agrégation des paquets, filtre de l'affichage,
-// échelles et cadrage, géométrie des arcs et des gouttes, passage des mètres aux pixels, temps de la
-// frise, étiquettes, tri du tableau, état de l'adresse.
+// crans des réglages, échelles et cadrage, géométrie des arcs et des gouttes, passage des mètres
+// aux pixels, temps de la frise, étiquettes, tri du tableau, état de l'adresse.
 // Testé par tests/web/test_flux.html.
 
 export const VERSION = 1;
@@ -14,9 +14,20 @@ export const COLONNES = [
 ];
 export const MODES = ["nes_ici", "morts_ici", "ensemble"];
 export const SENS = ["avancer", "remonter"];
-/** Seuils proposés pour les arcs de la vue d'ensemble, en personnes par flux. */
-export const SEUILS = [1, 2, 3, 5, 10, 20, 50, 100];
-export const SEUIL_DEFAUT = 10;
+/** Nombre maximum de flux affichés par défaut, dans tous les modes. */
+export const MAX_DEFAUT = 1000;
+/**
+ * Réglages d'apparence : bornes, pas et valeur par défaut. Opacité et courbure sont en
+ * pourcentages (la courbure est le décalage du point de contrôle, en part de la longueur du flux).
+ */
+export const APPARENCE = {
+  cercles: { min: 10, max: 40, pas: 1, defaut: 20 }, // px, rayon du plus grand cercle
+  epaisseur: { min: 2, max: 20, pas: 1, defaut: 9 }, // px, flux le plus fort
+  opacite: { min: 10, max: 100, pas: 5, defaut: 55 }, // %, des flux
+  courbure: { min: 0, max: 50, pas: 5, defaut: 20 }, // %
+  personnes: { min: 1, max: 6, pas: 0.5, defaut: 2.5 }, // px, rayon d'une personne seule
+  noms: { min: 0, max: 30, pas: 1, defaut: 12 }, // étiquettes au plus
+};
 const NOMBRE = new Intl.NumberFormat("fr-FR");
 const POURCENTAGE = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
 const RAYON_TERRE = 6378137; // m, sphère de Web Mercator (Leaflet : L.Projection.SphericalMercator.R)
@@ -39,16 +50,19 @@ export function verifierExport(donnees) {
 
 /**
  * Paquets du mode : « nes_ici » garde ceux nés dans la zone, « morts_ici » ceux morts dans
- * la zone, « ensemble » tous. Sans boucles, les personnes nées et mortes dans la même zone
- * sont écartées. La zone est un identifiant ('DEP:75'), pas un rang.
+ * la zone, « ensemble » tous, ou, si une zone est choisie, ceux nés ou morts dans la zone.
+ * Sans boucles, les personnes nées et mortes dans la même zone sont écartées. La zone est un
+ * identifiant ('DEP:75'), pas un rang.
  */
 export function paquetsDe(donnees, mode, zone, avecBoucles) {
   if (!MODES.includes(mode)) throw new Error(`mode inconnu : ${mode}`);
   const rang = donnees.zones.indexOf(zone);
-  return donnees.paquets.filter(
-    ([n, d]) =>
-      (mode !== "nes_ici" || n === rang) && (mode !== "morts_ici" || d === rang) && (avecBoucles || n !== d),
-  );
+  const garde = {
+    nes_ici: (n) => n === rang,
+    morts_ici: (n, d) => d === rang,
+    ensemble: (n, d) => !zone || n === rang || d === rang,
+  }[mode];
+  return donnees.paquets.filter(([n, d]) => garde(n, d) && (avecBoucles || n !== d));
 }
 
 /** Flux (zone de naissance, zone de décès) → poids, toutes périodes et sexes confondus. */
@@ -106,6 +120,11 @@ export function sensParDefaut(mode) {
   return mode === "morts_ici" ? "remonter" : "avancer";
 }
 
+/** Seuil par défaut, en personnes par flux : 10 en vue d'ensemble, aucun (1) pour une zone. */
+export function seuilParDefaut(mode) {
+  return mode === "ensemble" ? 10 : 1;
+}
+
 /** Cercles : le poids de chaque zone au bout demandé ('naissance' ou 'deces'). */
 export function cercles(flux, bout) {
   const parZone = new Map();
@@ -120,22 +139,64 @@ export function total(flux) {
 }
 
 /**
- * Ce que la carte affiche, sous un seul filtre : les flux du mode et de la zone, sans les
- * gouttes si elles sont masquées, dont les deux bouts sont dessinables (`dessinable(zone)`),
- * et en vue d'ensemble d'au moins `etat.seuil` personnes. Arcs, gouttes, cercles, tableau,
- * légende, points animés et compteurs partent tous de `flux` et de `paquets`.
- * `tous` : les flux du mode avant ce filtre ; `entreZones` : ses flux dessinables entre zones différentes.
+ * Ce que la carte affiche, sous un seul filtre : les flux du mode et de la zone (en vue
+ * d'ensemble, ceux de la zone choisie s'il y en a une), sans les gouttes si elles sont masquées,
+ * dont les deux bouts sont dessinables (`dessinable(zone)`), d'au moins `etat.seuil` personnes,
+ * et parmi eux les `etat.max` plus forts. Flux, gouttes, cercles, tableau, légende, résumé,
+ * personnes animées et compteurs partent tous de `flux` et de `paquets`.
+ * `tous` : les flux du mode avant ce filtre ; `candidats` : ses flux dessinables, avant le seuil ;
+ * `auSeuil` : ceux qui passent le seuil, avant le maximum. Tous du plus fort au plus faible.
  */
 export function affichage(donnees, etat, dessinable) {
   const tous = agreger(donnees, etat.mode, etat.zone, etat.boucles);
-  const dessinables = tous.filter((f) => dessinable(f.naissance) && dessinable(f.deces));
-  const flux = etat.mode === "ensemble" ? dessinables.filter((f) => f.poids >= etat.seuil) : dessinables;
+  const candidats = tous.filter((f) => dessinable(f.naissance) && dessinable(f.deces));
+  const auSeuil = candidats.filter((f) => f.poids >= etat.seuil);
+  const flux = auSeuil.slice(0, etat.max);
   const gardes = new Set(flux.map((f) => `${f.naissance}|${f.deces}`));
   const paquets = paquetsDe(donnees, etat.mode, etat.zone, etat.boucles).filter(([n, d]) =>
     gardes.has(`${donnees.zones[n]}|${donnees.zones[d]}`),
   );
-  const entreZones = dessinables.filter((f) => f.naissance !== f.deces).length;
-  return { tous, flux, paquets, entreZones };
+  return { tous, candidats, auSeuil, flux, paquets };
+}
+
+// --- Crans des réglages ----------------------------------------------------------------------
+// Les deux curseurs du filtre suivent la suite 1, 2, 5, 10, 20, 50… jusqu'à ce que les données
+// demandent : leurs crans s'étendent d'eux-mêmes quand les flux grossissent (plusieurs périodes).
+
+/** La valeur suivante de la suite 1, 2, 5, 10, 20, 50… */
+export function suivant125(v) {
+  return arrondi125(v * 2.5);
+}
+
+/** La suite 1-2-5 de `debut` (l'une de ses valeurs) jusqu'à `fin` comprise ; vide si fin < debut. */
+export function suite125(debut, fin) {
+  const valeurs = [];
+  for (let v = debut; v <= fin; v = suivant125(v)) valeurs.push(v);
+  return valeurs;
+}
+
+/** Crans du seuil : de 1 au plus fort flux candidat, et au moins jusqu'au seuil choisi. */
+export function cransDuSeuil(plusFort, seuil) {
+  return suite125(1, Math.max(1, plusFort, seuil));
+}
+
+/** Crans du nombre maximum de flux : la suite 1-2-5 sous le nombre de flux disponibles, puis « tous » (Infinity). */
+export function cransDuMaximum(disponibles) {
+  return [...suite125(1, disponibles - 1), Infinity];
+}
+
+/** Rang du premier cran qui atteint la valeur ; le dernier si aucun ne l'atteint. */
+export function rangDuCran(crans, valeur) {
+  const rang = crans.findIndex((c) => c >= valeur);
+  return rang === -1 ? crans.length - 1 : rang;
+}
+
+/** Ramène une valeur d'apparence dans ses bornes et sur son pas ; la valeur par défaut si ce n'est pas un nombre. */
+export function borner(valeur, reglage) {
+  const v = valeur === null || valeur === "" ? NaN : Number(valeur);
+  if (!Number.isFinite(v)) return reglage.defaut;
+  const crans = Math.round((Math.min(reglage.max, Math.max(reglage.min, v)) - reglage.min) / reglage.pas);
+  return Number((reglage.min + crans * reglage.pas).toFixed(6));
 }
 
 /** Rôle d'un flux pour une zone mise en évidence : « part » (né là, mort ailleurs), « arrive » (l'inverse), sinon null. */
@@ -397,30 +458,61 @@ export function formater(n) {
 }
 
 /**
- * État de la carte lu dans l'adresse : #mode=nes_ici&zone=DEP:75&boucles=1&seuil=50&sens=remonter.
- * Vue d'ensemble par défaut, gouttes masquées sauf `boucles=1` ; un seuil hors de SEUILS donne
- * SEUIL_DEFAUT ; sans sens valide, celui du mode.
+ * État par défaut d'un mode : sans zone, gouttes masquées, flux tracés, seuil et sens du mode,
+ * au plus MAX_DEFAUT flux, apparence par défaut.
+ */
+export function etatParDefaut(mode = "ensemble") {
+  const apparence = Object.fromEntries(Object.entries(APPARENCE).map(([cle, r]) => [cle, r.defaut]));
+  return {
+    mode,
+    zone: null,
+    boucles: false,
+    tracer: true,
+    seuil: seuilParDefaut(mode),
+    max: MAX_DEFAUT,
+    sens: sensParDefaut(mode),
+    apparence,
+  };
+}
+
+/** Un entier d'au moins 1 lu dans l'adresse, ramené à la suite 1-2-5 ; null sinon. */
+function lire125(texte) {
+  const v = texte === null ? NaN : Number(texte);
+  return Number.isFinite(v) && v >= 1 ? arrondi125(v) : null;
+}
+
+/**
+ * État de la carte lu dans l'adresse, par exemple
+ * #mode=nes_ici&zone=DEP:75&boucles=1&tracer=0&seuil=50&max=tous&sens=remonter&cercles=30.
+ * Ce qui manque ou ne vaut rien prend la valeur par défaut du mode (`etatParDefaut`) ; seuil et
+ * maximum sont ramenés à la suite 1-2-5 (`max=tous` : pas de maximum), l'apparence à ses bornes.
  */
 export function lireEtat(hash) {
   const parametres = new URLSearchParams(hash.replace(/^#/, ""));
   const mode = MODES.includes(parametres.get("mode")) ? parametres.get("mode") : "ensemble";
-  const seuil = Number(parametres.get("seuil"));
-  const sens = parametres.get("sens");
-  return {
-    mode,
-    zone: parametres.get("zone") || null,
-    boucles: parametres.get("boucles") === "1",
-    seuil: SEUILS.includes(seuil) ? seuil : SEUIL_DEFAUT,
-    sens: SENS.includes(sens) ? sens : sensParDefaut(mode),
-  };
+  const etat = etatParDefaut(mode);
+  etat.zone = parametres.get("zone") || null;
+  etat.boucles = parametres.get("boucles") === "1";
+  etat.tracer = parametres.get("tracer") !== "0";
+  etat.seuil = lire125(parametres.get("seuil")) ?? etat.seuil;
+  etat.max = parametres.get("max") === "tous" ? Infinity : lire125(parametres.get("max")) ?? etat.max;
+  if (SENS.includes(parametres.get("sens"))) etat.sens = parametres.get("sens");
+  for (const [cle, reglage] of Object.entries(APPARENCE)) etat.apparence[cle] = borner(parametres.get(cle), reglage);
+  return etat;
 }
 
-/** L'adresse de l'état ; les valeurs par défaut n'y sont pas écrites. */
+/** L'adresse de l'état ; les valeurs par défaut du mode n'y sont pas écrites. */
 export function ecrireEtat(etat) {
+  const defaut = etatParDefaut(etat.mode);
   const parametres = new URLSearchParams({ mode: etat.mode });
   if (etat.zone) parametres.set("zone", etat.zone);
   if (etat.boucles) parametres.set("boucles", "1");
-  if (etat.seuil !== SEUIL_DEFAUT) parametres.set("seuil", String(etat.seuil));
-  if (etat.sens !== sensParDefaut(etat.mode)) parametres.set("sens", etat.sens);
+  if (!etat.tracer) parametres.set("tracer", "0");
+  if (etat.seuil !== defaut.seuil) parametres.set("seuil", String(etat.seuil));
+  if (etat.max !== defaut.max) parametres.set("max", etat.max === Infinity ? "tous" : String(etat.max));
+  if (etat.sens !== defaut.sens) parametres.set("sens", etat.sens);
+  for (const cle of Object.keys(APPARENCE)) {
+    if (etat.apparence[cle] !== defaut.apparence[cle]) parametres.set(cle, String(etat.apparence[cle]));
+  }
   return `#${parametres.toString().replace(/%3A/g, ":")}`;
 }

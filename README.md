@@ -46,18 +46,21 @@ contours (`data/raw/contours/`) sont absents. Les autres tests portent sur le
 fichier d'essai (`docs/tests.md`).
 
 Les fichiers de `web/data/` sont générés : les régénérer avant de déployer.
-Le site est le dossier `web/` seul, statique, avec Leaflet embarqué dans `web/lib/`.
+Le site est le dossier `web/` seul, statique, avec Leaflet et les polices (Roboto,
+Merriweather) embarqués dans `web/lib/`.
 Les tests du site tournent dans Edge ou Chrome sans fenêtre ; ils sont sautés si
 aucun des deux n'est trouvé.
 
 Sur la carte : choisir un mode et une zone (la carte se recentre sur la zone et
-ses flux), régler en vue d'ensemble le seuil des arcs, puis lire la frise sous la
-carte : chaque personne avance de son lieu de naissance à son lieu de décès au fil
-de sa vie, en avançant ou en remontant le temps. Chaque zone a deux cercles, bleu
-pour les naissances et orange pour les décès, qui se vident ou se remplissent ;
-les personnes nées et mortes dans la même zone forment une goutte. Le tableau des
-flux se trie, et survoler une ligne allume son arc. L'état (mode, zone, gouttes,
-seuil, sens) tient dans l'adresse.
+ses flux ; en vue d'ensemble, seuls les flux de la zone restent), régler dans la
+colonne de gauche le seuil, le nombre maximum de flux, les gouttes, le tracé des
+flux et l'apparence, puis lire la frise sous la carte : chaque personne avance de
+son lieu de naissance à son lieu de décès au fil de sa vie, en avançant ou en
+remontant le temps. Chaque zone a deux cercles, bleu pour les naissances et orange
+pour les décès, qui se vident ou se remplissent ; les personnes nées et mortes dans
+la même zone forment une goutte. Les « ? » expliquent les méthodes. Le tableau des
+flux se trie, et survoler une ligne allume son flux. L'état (mode, zone, réglages,
+sens) tient dans l'adresse.
 
 Les contours des départements viennent des « Contours administratifs » d'Etalab
 (ODbL) : le pied de page du site cite les sources et `zones.geojson` reste sous ODbL.

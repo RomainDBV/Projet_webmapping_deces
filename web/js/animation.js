@@ -1,6 +1,7 @@
 // Frise du temps et animation des paquets. Chaque paquet est un point qui part de sa zone de
 // naissance au milieu de sa période de naissance et arrive à sa zone de décès au milieu de sa
 // période de décès, le long de l'arc de la carte (ou de sa goutte s'il reste dans sa zone).
+// Si carte.js ne trace pas les flux (réglage « Tracer les flux »), les points bougent seuls.
 //
 // Le canvas porte aussi les demi-cercles des deux bouts : à gauche de l'ancre les naissances
 // (bleu), à droite les décès (orange), si bien qu'une zone qui a les deux les montre toujours
@@ -33,12 +34,11 @@ import {
 } from "./flux.js";
 
 const L = window.L;
-const RAYON_POINT = 2.5; // px, point d'un paquet d'une personne ; surface proportionnelle au poids
 const HALO = 1; // px, liseré couleur du fond autour de chaque point
 // Au-delà de ce nombre de trajets (vue d'ensemble), les points sont plus petits, translucides
 // et sans liseré : leur densité se lit à l'intensité de la couleur.
 const TRAJETS_DENSES = 5000;
-const DENSE = { rayon: 1.5, opacite: 0.3 };
+const DENSE = { facteur: 0.6, opacite: 0.3 }; // rayon : 0,6 × le réglage « Taille des personnes »
 const OPACITE_DISQUE = 0.55;
 const TRAIT_ANNEAU = 1.5; // px
 const DEMI = { naissance: [Math.PI / 2, (3 * Math.PI) / 2], deces: [-Math.PI / 2, Math.PI / 2] }; // gauche, droite
@@ -87,11 +87,12 @@ export function creerAnimation(carte, { surAvancement }) {
 
   /**
    * Nouvelle sélection. `anneaux` : [{ rang, bout, poids }], le total de chaque zone à chaque
-   * bout, du plus gros au plus petit. La date est gardée si la clé (mode, zone, sens) ne change
-   * pas, par exemple quand on masque les boucles ; sinon la lecture s'arrête et la date revient
-   * au dernier mois.
+   * bout, du plus gros au plus petit. `rayonPersonne` : rayon du point d'une personne seule (px),
+   * `courbure` : celle des flux (le point suit le flux tracé). La date est gardée si la clé
+   * (mode, zone, sens) ne change pas, par exemple quand on masque les boucles ou qu'on touche un
+   * réglage ; sinon la lecture s'arrête et la date revient au dernier mois.
    */
-  function preparer({ cle: nouvelleCle, paquets, maille, ancres, anneaux, sens: nouveauSens, rayonDe, couleurs }) {
+  function preparer({ cle: nouvelleCle, paquets, maille, ancres, anneaux, sens: nouveauSens, rayonDe, rayonPersonne, courbure, couleurs }) {
     const nouvelle = nouvelleCle !== cle;
     cle = nouvelleCle;
     sens = nouveauSens;
@@ -110,8 +111,8 @@ export function creerAnimation(carte, { surAvancement }) {
       td: milieu(pd, maille.deces),
       a: ancres[n],
       z: ancres[d],
-      c: n === d ? null : controle(ancres[n], ancres[d]),
-      r: (dense ? DENSE.rayon : RAYON_POINT) * Math.sqrt(poids),
+      c: n === d ? null : controle(ancres[n], ancres[d], courbure),
+      r: (dense ? DENSE.facteur * rayonPersonne : rayonPersonne) * Math.sqrt(poids),
     }));
     const taille = trajets.length;
     selection = {

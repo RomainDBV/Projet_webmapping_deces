@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Interactions de la carte</title>
+<style>body { margin: 0; } iframe { display: block; border: 0; }</style>
+</head>
+<body>
+<!-- Lancé par tests/test_web.py dans un navigateur sans fenêtre, avec web/data/ généré. La
+     carte s'ouvre dans un cadre de 1 600 × 1 000 px, en vue d'ensemble des Bouches-du-Rhône ;
+     les clics sont faits comme ceux d'une souris : sur l'élément qui se trouve au point visé
+     (elementFromPoint), avec pointerdown, mousedown, pointerup, mouseup puis click. La vue
+     d'ensemble ne recentre pas la carte : elle reste centrée sur 43,5° N, 4° E, au zoom 4,5,
+     ce qui permet de viser la mer et les zones par leurs coordonnées. Vérifie : clic dans la mer,
+     clic sur une zone, repli et réouverture du panneau des flux, réglages, bulle « ? », polices.
+     Le bilan s'écrit dans #resultat. -->
+<iframe id="cadre" width="1600" height="1000" src="/web/index.html#zone=DEP:13"></iframe>
+<pre id="resultat">en cours</pre>
+<script type="module">
+const CENTRE = [43.5, 4];
+const ZOOM = 4.5;
+const lignes = [];
+let echecs = 0;
+const cadre = document.getElementById("cadre");
+const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function verifier(nom, condition, detail = "") {
+  if (condition) {
+    lignes.push(`ok ${nom}`);
+  } else {
+    echecs += 1;
+    lignes.push(`ECHEC ${nom}${detail === "" ? "" : ` : ${detail}`}`);
+  }
+}
+
+async function attendre(condition) {
+  for (let i = 0; i < 400 && !condition(); i++) await pause(50);
+  if (!condition()) throw new Error("la page ne répond pas");
+}
+
+const fenetre = () => cadre.contentWindow;
+const doc = () => cadre.contentDocument;
+const el = (selecteur) => doc().querySelector(selecteur);
+const lignesDuTableau = () => [...doc().querySelectorAll("#tableau tbody tr")].map((tr) => [...tr.cells].map((td) => td.textContent));
+const zoneDeLAdresse = () => new URLSearchParams(fenetre().location.hash.slice(1)).get("zone");
+
+/** Point de la page (du cadre) d'une latitude et d'une longitude, pour la vue d'ouverture. */
+function pointDe(lat, lng) {
+  const L = fenetre().L;
+  const crs = L.CRS.EPSG3857;
+  const carte = el("#carte").getBoundingClientRect();
+  const p = crs.latLngToPoint(L.latLng(lat, lng), ZOOM).subtract(crs.latLngToPoint(L.latLng(...CENTRE), ZOOM));
+  return [carte.left + carte.width / 2 + p.x, carte.top + carte.height / 2 + p.y];
+}
+
+/** Clique au point (x, y) du cadre comme une souris : sur l'élément qui s'y trouve. */
+function cliquer([x, y]) {
+  const w = fenetre();
+  const cible = doc().elementFromPoint(x, y);
+  const options = { bubbles: true, cancelable: true, composed: true, clientX: x, clientY: y, button: 0, buttons: 1, view: w, pointerId: 1, isPrimary: true };
+  for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup", "click"]) {
+    const Type = type.startsWith("pointer") ? w.PointerEvent : w.MouseEvent;
+    cible.dispatchEvent(new Type(type, { ...options, buttons: type.endsWith("down") ? 1 : 0 }));
+  }
+  return cible;
+}
+
+async function lancer() {
+  await attendre(() => doc()?.readyState === "complete" && lignesDuTableau().length > 0);
+  const zones = await (await fetch("/web/data/zones.geojson")).json();
+  const ancre = (zone) => zones.features.find((e) => e.properties.zone === zone).properties.ancre; // [lng, lat]
+  const nomDe = (zone) => zones.features.find((e) => e.properties.zone === zone).properties.nom;
+
+  // Vue d'ensemble d'une zone : ses seuls flux.
+  const bdr = nomDe("DEP:13");
+  const avant = lignesDuTableau();
+  verifier("vue d'ensemble des Bouches-du-Rhône : seulement leurs flux", avant.every(([n, d]) => n === bdr || d === bdr), JSON.stringify(avant.slice(0, 3)));
+  verifier("zone dans l'adresse", zoneDeLAdresse() === "DEP:13");
+
+  // Clic dans la mer (golfe de Gascogne) : la zone est désélectionnée.
+  const mer = pointDe(45.5, -6);
+  const touche = cliquer(mer);
+  verifier("le clic dans la mer atteint la carte (canvas de Leaflet)", touche.tagName === "CANVAS" && touche.closest(".leaflet-container") !== null, touche.tagName);
+  await pause(100);
+  verifier("clic dans la mer : zone quittée dans l'adresse", zoneDeLAdresse() === null, fenetre().location.hash);
+  verifier("clic dans la mer : liste des zones vidée", el("#choix-zone").value === "");
+  verifier("clic dans la mer : résumé de la vue d'ensemble", el("#resume h2")?.textContent === "Vue d'ensemble", el("#resume h2")?.textContent);
+  const tous = lignesDuTableau();
+  verifier("clic dans la mer : tous les flux reviennent", tous.length > avant.length && tous.some(([n, d]) => n !== bdr && d !== bdr), `${avant.length} → ${tous.length}`);
+
+  // Clic sur le Finistère : la zone est choisie ; nouveau clic dans la mer : désélectionnée.
+  cliquer(pointDe(ancre("DEP:29")[1], ancre("DEP:29")[0]));
+  await pause(100);
+  verifier("clic sur une zone : choisie", zoneDeLAdresse() === "DEP:29", fenetre().location.hash);
+  cliquer(mer);
+  await pause(100);
+  verifier("second clic dans la mer : désélectionnée", zoneDeLAdresse() === null, fenetre().location.hash);
+
+  // Repli du panneau des flux : la carte prend la place, et le canvas de l'animation la suit.
+  const panneau = el("#panneau-flux");
+  const bouton = el("#replier-flux");
+  const largeurCarte = el("#carte").clientWidth;
+  const largeurPanneau = panneau.offsetWidth;
+  const centreBouton = (b) => {
+    const r = b.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  };
+  cliquer(centreBouton(bouton));
+  await pause(100);
+  const canvas = el(".leaflet-animation-pane canvas");
+  const replie = el("#carte").clientWidth;
+  verifier("repli : bouton « Flux ‹ » et tableau caché", bouton.getAttribute("aria-expanded") === "false" && el("#contenu-flux").hidden && bouton.textContent.startsWith("Flux"));
+  verifier("repli : le panneau se réduit au bouton", panneau.offsetWidth < 80, `${largeurPanneau} → ${panneau.offsetWidth} px`);
+  verifier("repli : la carte prend la place libérée", replie >= largeurCarte + largeurPanneau - 80, `${largeurCarte} → ${replie} px`);
+  verifier("repli : le canvas de l'animation suit la carte", canvas.style.width === `${replie}px`, `${canvas.style.width} pour ${replie} px`);
+  // La carte agrandie répond dans la place libérée : clic sur le Finistère puis dans la mer Noire,
+  // qui n'apparaît qu'une fois le panneau replié (la carte garde son centre).
+  cliquer(pointDe(ancre("DEP:29")[1], ancre("DEP:29")[0]));
+  await pause(100);
+  const noire = pointDe(43, 34);
+  verifier("la mer Noire est dans la place libérée", noire[0] > el("#carte").getBoundingClientRect().left + largeurCarte, String(noire[0]));
+  cliquer(noire);
+  await pause(100);
+  verifier("repli : le clic dans la mer désélectionne encore", zoneDeLAdresse() === null, fenetre().location.hash);
+  cliquer(centreBouton(bouton));
+  await pause(100);
+  verifier("réouverture : tableau et largeurs d'origine", bouton.getAttribute("aria-expanded") === "true" && !el("#contenu-flux").hidden
+    && el("#carte").clientWidth === largeurCarte && canvas.style.width === `${largeurCarte}px`, `${el("#carte").clientWidth} px`);
+
+  // Infobulle « ? » au survol.
+  const aide = el(".reglages .aide");
+  aide.dispatchEvent(new (fenetre().MouseEvent)("mouseover", { bubbles: true }));
+  const bulle = el("#bulle");
+  verifier("infobulle « ? » au survol", !bulle.hidden && bulle.textContent === aide.dataset.aide && bulle.offsetWidth > 0);
+  aide.dispatchEvent(new (fenetre().MouseEvent)("mouseout", { bubbles: true, relatedTarget: doc().body }));
+  verifier("infobulle cachée en sortant", bulle.hidden);
+
+  // Réglages : seuil, flux non tracés, apparence, puis retour aux valeurs par défaut.
+  const glisser = (id, rang) => {
+    const c = el(`#${id}`);
+    c.value = String(rang);
+    c.dispatchEvent(new (fenetre().Event)("input", { bubbles: true }));
+  };
+  glisser("seuil", Number(el("#seuil").max));
+  await pause(50);
+  const auPlusHaut = lignesDuTableau().length;
+  verifier("seuil au plus haut cran : moins de flux, seuil dans l'adresse", auPlusHaut > 0 && auPlusHaut < tous.length && /seuil=\d+/.test(fenetre().location.hash),
+    `${auPlusHaut} flux, ${fenetre().location.hash}`);
+  el("#tracer").click();
+  await pause(50);
+  verifier("flux non tracés : dans l'adresse, plus de flux dans la légende", fenetre().location.hash.includes("tracer=0") && !/flux/i.test(el("#legende").textContent));
+  glisser("cercles", 30);
+  await pause(50);
+  verifier("apparence : la taille des cercles va dans l'adresse", fenetre().location.hash.includes("cercles=30"), fenetre().location.hash);
+  el("#par-defaut").click();
+  await pause(50);
+  verifier("réglages par défaut : l'adresse revient à la vue d'ensemble seule", fenetre().location.hash === "#mode=ensemble" && lignesDuTableau().length === tous.length,
+    fenetre().location.hash);
+
+  // Polices servies avec le site.
+  await doc().fonts.ready;
+  await Promise.all(["400 14px Roboto", "700 16px Merriweather"].map((police) => doc().fonts.load(police, "Décès")));
+  verifier("polices Roboto et Merriweather chargées", doc().fonts.check("400 14px Roboto", "Décès") && doc().fonts.check("700 16px Merriweather", "Décès")
+    && [...doc().fonts].some((f) => f.family.replace(/"/g, "") === "Roboto" && f.status === "loaded"));
+  verifier("titres en Merriweather, texte en Roboto", fenetre().getComputedStyle(el("h1")).fontFamily.startsWith("Merriweather")
+    && fenetre().getComputedStyle(el("body")).fontFamily.startsWith("Roboto"));
+}
+
+try {
+  await lancer();
+} catch (erreur) {
+  echecs += 1;
+  lignes.push(`ECHEC déroulé : ${erreur.message}`);
+}
+lignes.push(`BILAN ${lignes.length - echecs} réussis, ${echecs} échecs`);
+document.getElementById("resultat").textContent = lignes.join("\n");
+</script>
+</body>
+</html>

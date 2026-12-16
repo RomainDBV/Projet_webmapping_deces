@@ -15,7 +15,7 @@ Langue du projet : français (code, commentaires, messages de commit).
 - Ne jamais modifier `tests/fixtures/attendus.csv` ni un chiffre de contrôle pour faire passer un test : signaler l'écart à Romain.
 - Ne jamais mettre à jour une empreinte (référentiel, source des contours) sans comprendre ce qui a changé ; pour `communes.json`, lancer d'abord `scripts/verifier_communes.py`.
 - Seul `tests/test_regression.py` lit le vrai fichier INSEE ; ne jamais citer le contenu d'une ligne des fichiers bruts.
-- Pas de backend ni de CDN : pipeline Python en local, site statique `web/` (Leaflet embarqué), déployé sur alwaysdata. Les fichiers de `web/data/` sont générés et ignorés par git.
+- Pas de backend ni de CDN : pipeline Python en local, site statique `web/` (Leaflet et polices embarqués), déployé sur alwaysdata. Les fichiers de `web/data/` sont générés et ignorés par git.
 
 ## Commandes
 
@@ -37,8 +37,8 @@ python -m pytest -q                         # tous les tests ; régression OK/É
 pipeline/    lecture, dates, lieux, pays, doublons, oppositions, paquets, export, contours, robustesse ; principal (commandes)
 scripts/     téléchargements (oppositions, contours), serveur local, verifier_communes.py
 data/        raw/ (bruts, non suivis), ref/ (référentiels et tables de décisions), interim/ (Parquet, rapports)
-tests/       test_regression.py, une règle par brique sur fixtures/ (fichier d'essai), test_referentiels.py, web/
-web/         seul dossier déployé : index.html, css/, js/ (flux.js pur, carte.js, animation.js), lib/leaflet/, data/
+tests/       test_regression.py, une règle par brique sur fixtures/ (fichier d'essai), test_referentiels.py, test_web.py et web/ (flux.js, clics)
+web/         seul dossier déployé : index.html, css/, js/ (flux.js pur, carte.js, animation.js, aide.js), lib/ (Leaflet, Roboto, Merriweather), data/
 docs/        la documentation, ci-dessous
 ```
 
@@ -54,4 +54,5 @@ docs/        la documentation, ci-dessous
 
 - Petites fonctions pures, une brique par module, annotations de type ; pandas 3 (colonnes de texte en `str`), pyarrow, shapely 2.
 - JavaScript : modules ES sans outil de construction ; les calculs vont dans `flux.js` (sans Leaflet ni DOM), testés par `tests/web/test_flux.html`.
+- Interface : vocabulaire flux, personnes, zone (jamais « arc », « paquet », « point ») ; Roboto pour le texte, Merriweather pour les titres.
 - Sous Windows, vérifier les fins de ligne avec Python, pas avec le `grep` de Git Bash.
