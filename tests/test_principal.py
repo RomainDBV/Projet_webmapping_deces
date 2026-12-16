@@ -4,38 +4,27 @@ appliquées à l'export, refus qui protègent les décisions, et aucun nom dans 
 
 from __future__ import annotations
 
-import csv
 import shutil
 from pathlib import Path
 
 import pandas as pd
 import pytest
 
+from conftest import ATTENDUS, ESSAI, OPPOSITIONS, REF
 from pipeline.contours import SOURCES
 from pipeline.export import relire
 from pipeline.lecture import lire_fichier
-from pipeline.lieux import charger_referentiel
-from pipeline.principal import COLONNES_TABLE, construire_table, contours, exporter, lire_personnes, main, preparer
+from pipeline.lieux import Referentiel
+from pipeline.principal import contours, exporter, main, preparer
+from pipeline.table import COLONNES_TABLE, construire_table, lire_personnes
 
-RACINE = Path(__file__).resolve().parent.parent
-FIXTURES = RACINE / "tests" / "fixtures"
-REF = RACINE / "data" / "ref"
-ESSAI = FIXTURES / "deces_synthetique.txt"
-OPPOSITIONS = FIXTURES / "oppositions_synthetique.csv"
 COMPTES = {"doublon": 2, "annee_inconnue": 1, "date_invalide": 1, "naissance_apres_deces": 1, "age_improbable": 1}
 
 
-def _vide(dossier: Path) -> Path:
-    chemin = dossier / "oppositions_vides.csv"
-    chemin.write_text("date_deces,code_lieu_deces,numero_acte\n", encoding="utf-8", newline="\n")
-    return chemin
-
-
-def test_table_conforme_aux_attendus() -> None:
+def test_table_conforme_aux_attendus(referentiel: Referentiel) -> None:
     """Les briques assemblées : chaque colonne d'attendus.csv, ligne par ligne."""
-    table = construire_table(lire_fichier(ESSAI), charger_referentiel(REF / "communes.json", REF / "cas_speciaux.csv"))
-    with open(FIXTURES / "attendus.csv", encoding="utf-8", newline="") as f:
-        attendus = [{k: v for k, v in a.items() if k != "cas"} for a in csv.DictReader(f)]
+    table = construire_table(lire_fichier(ESSAI), referentiel)
+    attendus = [{k: v for k, v in a.items() if k != "cas"} for a in ATTENDUS.values()]
     obtenus = [
         {
             "ligne": str(r.ligne),
@@ -55,7 +44,7 @@ def test_table_conforme_aux_attendus() -> None:
     assert obtenus == attendus
 
 
-def test_oppositions_a_l_export(tmp_path: Path) -> None:
+def test_oppositions_a_l_export(tmp_path: Path, oppositions_vides: Path) -> None:
     """Le Parquet est écrit avant les oppositions : une nouvelle liste ne demande pas de relire le brut."""
     brut = tmp_path / "deces.txt"
     shutil.copy(ESSAI, brut)
@@ -65,7 +54,7 @@ def test_oppositions_a_l_export(tmp_path: Path) -> None:
     ligne_2 = lire_personnes(personnes).set_index("ligne").loc[2]
     assert (ligne_2.date_deces_brute, ligne_2.code_lieu_deces, ligne_2.numero_acte) == ("20261103", "75115", "000000002")
 
-    sans = exporter(personnes, _vide(tmp_path), tmp_path / "a.json", 1, 1)
+    sans = exporter(personnes, oppositions_vides, tmp_path / "a.json", 1, 1)
     assert (sans.paquets["poids"].sum(), sans.comptes) == (31, COMPTES)
     sortie = tmp_path / "b.json"
     main(["exporter", "--personnes", str(personnes), "--oppositions", str(OPPOSITIONS),

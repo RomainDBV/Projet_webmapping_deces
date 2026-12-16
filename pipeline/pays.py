@@ -9,11 +9,12 @@ rattachement. Un code absent du fichier (pays disparu) ou sans CODEISO3
 
 from __future__ import annotations
 
-import csv
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
+
+from pipeline.fichiers import lire_table
 
 COLONNES = ("COG", "ACTUAL", "CRPAY", "ANI", "LIBCOG", "LIBENR", "CODEISO2", "CODEISO3", "CODENUM3")
 PREFIXE_ZONE = "PAYS:"
@@ -31,19 +32,15 @@ class Pays:
 
 def lire_pays(chemin: Path | str) -> dict[str, Pays]:
     pays: dict[str, Pays] = {}
-    with open(chemin, encoding="utf-8", newline="") as fichier:
-        lecteur = csv.DictReader(fichier)
-        if tuple(lecteur.fieldnames or ()) != COLONNES:
-            raise ValueError(f"{chemin} : colonnes {lecteur.fieldnames}, attendu {COLONNES}")
-        for numero, ligne in enumerate(lecteur, start=2):
-            code, iso3, rattachement = ligne["COG"], ligne["CODEISO3"] or None, ligne["CRPAY"] or None
-            if not _CODE.fullmatch(code):
-                raise ValueError(f"{chemin}, ligne {numero} : code {code!r} mal formé")
-            if iso3 is not None and not _ISO3.fullmatch(iso3):
-                raise ValueError(f"{chemin}, ligne {numero} : ISO3 {iso3!r} mal formé")
-            if code in pays:
-                raise ValueError(f"{chemin}, ligne {numero} : code {code} en double")
-            pays[code] = Pays(code, ligne["LIBCOG"], iso3, rattachement)
+    for numero, ligne in lire_table(chemin, COLONNES):
+        code, iso3, rattachement = ligne["COG"], ligne["CODEISO3"] or None, ligne["CRPAY"] or None
+        if not _CODE.fullmatch(code):
+            raise ValueError(f"{chemin}, ligne {numero} : code {code!r} mal formé")
+        if iso3 is not None and not _ISO3.fullmatch(iso3):
+            raise ValueError(f"{chemin}, ligne {numero} : ISO3 {iso3!r} mal formé")
+        if code in pays:
+            raise ValueError(f"{chemin}, ligne {numero} : code {code} en double")
+        pays[code] = Pays(code, ligne["LIBCOG"], iso3, rattachement)
     return pays
 
 

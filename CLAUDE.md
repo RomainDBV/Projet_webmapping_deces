@@ -36,10 +36,10 @@ python -m pytest -q                         # tous les tests ; régression OK/É
 ## Arborescence
 
 ```
-pipeline/    lecture, dates, lieux, pays, doublons, oppositions, paquets, export, contours, robustesse ; principal (commandes)
+pipeline/    lecture, dates, lieux, pays, doublons, oppositions, paquets, table, export, contours, robustesse ; fichiers, telechargement (communs) ; principal (commandes)
 scripts/     téléchargements (oppositions, contours), serveur local, verifier_communes.py, verifier_web.py, deployer.ps1
 data/        raw/ (bruts, non suivis), ref/ (référentiels et tables de décisions), interim/ (Parquet, rapports)
-tests/       test_regression.py, une règle par brique sur fixtures/ (fichier d'essai), test_referentiels.py, test_web.py et web/ (flux.js, clics)
+tests/       conftest.py (partagé), test_regression.py, une règle par brique sur fixtures/ (fichier d'essai), test_referentiels.py, test_web.py et web/ (flux.js, clics)
 web/         seul dossier déployé : index.html, .htaccess, css/, js/ (flux.js pur, carte.js, animation.js, aide.js), lib/ (Leaflet, Roboto, Merriweather), data/
 docs/        la documentation, ci-dessous : sur le disque seulement, ignorée par git et absente de l'historique
 ```

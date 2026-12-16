@@ -2,18 +2,10 @@
 
 from __future__ import annotations
 
-import csv
-from pathlib import Path
-
 import pytest
 
+from conftest import ATTENDUS, ENREGISTREMENTS
 from pipeline.dates import DateLue, lire_date, motif_exclusion_dates
-from pipeline.lecture import lire_fichier
-
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
-with open(FIXTURES / "attendus.csv", encoding="utf-8", newline="") as _f:
-    ATTENDUS = {int(a["ligne"]): a for a in csv.DictReader(_f)}
-ENREGISTREMENTS = {e.ligne: e for e in lire_fichier(FIXTURES / "deces_synthetique.txt")}
 
 
 def _iso(lue: DateLue) -> str:

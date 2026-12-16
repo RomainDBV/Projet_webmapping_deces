@@ -18,7 +18,6 @@ de pays qui aideront à compléter cas_speciaux.csv.
 from __future__ import annotations
 
 import csv
-import hashlib
 import itertools
 import json
 from collections import Counter
@@ -29,31 +28,21 @@ from typing import NamedTuple
 
 from pipeline.dates import ANNEE_INCONNUE, COMPLETE, INVALIDE, JOUR_IMPUTE, MOIS_IMPUTE
 from pipeline.dates import MOTIF_AGE_IMPROBABLE, MOTIF_ANNEE_INCONNUE, MOTIF_DATE_INVALIDE, MOTIF_NAISSANCE_APRES_DECES
-from pipeline.lecture import LATIN1, LONGUEUR_MAX, LONGUEUR_MIN, SEXES, UTF8, Enregistrement, LigneInvalide
+from pipeline.fichiers import empreinte
+from pipeline.lecture import CHAMPS, LATIN1, LONGUEUR_MAX, LONGUEUR_MIN, SEXES, UTF8, Enregistrement, LigneInvalide
 from pipeline.lecture import lignes_decodees, lire_fichier, lire_ligne
 from pipeline.lieux import ANCIEN_CODE, CAS_SPECIAL, CODE_ACTUEL, INCONNU, PAYS, PREFIXE, REGLE_INCONNU
 from pipeline.lieux import REGLE_NON_RENSEIGNE, Referentiel
 from pipeline.oppositions import MOTIF as MOTIF_OPPOSITION
-from pipeline.oppositions import Cle, cle_opposition
-from pipeline.principal import COLONNES_TABLE, lignes_de_table
+from pipeline.oppositions import Cle, motif_opposition
+from pipeline.table import COLONNES_TABLE, lignes_de_table
 
 ENTETE = ("section", "cle", "valeur", "detail")
 EXTENSION = ".txt"
 QUALITES = (COMPLETE, JOUR_IMPUTE, MOIS_IMPUTE, ANNEE_INCONNUE, INVALIDE)
 MOTIFS_DATES = (MOTIF_ANNEE_INCONNUE, MOTIF_DATE_INVALIDE, MOTIF_NAISSANCE_APRES_DECES, MOTIF_AGE_IMPROBABLE)
 REGLES = (CAS_SPECIAL, PAYS, CODE_ACTUEL, ANCIEN_CODE, PREFIXE, REGLE_INCONNU, REGLE_NON_RENSEIGNE)
-CHAMPS = (  # où tombent les caractères non ASCII d'une ligne
-    ("nom", 0, 80),
-    ("sexe", 80, 81),
-    ("date_naissance", 81, 89),
-    ("code_lieu_naissance", 89, 94),
-    ("commune_naissance", 94, 124),
-    ("pays_naissance", 124, 154),
-    ("date_deces", 154, 162),
-    ("code_lieu_deces", 162, 167),
-    ("numero_acte", 167, 176),
-    ("fin_de_ligne", 176, 10**6),
-)
+PARTIES_DE_LIGNE = {**CHAMPS, "fin_de_ligne": slice(LONGUEUR_MIN, None)}  # où tombent les caractères non ASCII
 _I = {colonne: rang for rang, colonne in enumerate(COLONNES_TABLE)}
 
 
@@ -121,7 +110,7 @@ class FormatTexte:
             self.sexe.ligne("format", "sexe_invalide"),
             Ligne("format", "lignes_diagnostiquees", self.diagnostiquees),
         ]
-        return lignes + [Ligne("non_ascii", nom, self.champs[nom]) for nom, _, _ in CHAMPS if self.champs[nom]]
+        return lignes + [Ligne("non_ascii", nom, self.champs[nom]) for nom in PARTIES_DE_LIGNE if self.champs[nom]]
 
 
 def enregistrements_tolerants(chemin: Path | str, format_: FormatTexte) -> Iterator[Enregistrement]:
@@ -133,13 +122,13 @@ def enregistrements_tolerants(chemin: Path | str, format_: FormatTexte) -> Itera
             format_.crlf.ajouter(numero)
         if lue.encodage in (UTF8, LATIN1):
             (format_.utf8 if lue.encodage == UTF8 else format_.latin1).ajouter(numero)
-            for nom, debut, fin in CHAMPS:
-                if not texte[debut:fin].isascii():
+            for nom, position in PARTIES_DE_LIGNE.items():
+                if not texte[position].isascii():
                     format_.champs[nom] += 1
         if not LONGUEUR_MIN <= len(texte) <= LONGUEUR_MAX:
             format_.longueur.ajouter(numero)
             continue
-        if texte[80:81] not in SEXES:
+        if texte[CHAMPS["sexe"]] not in SEXES:
             format_.sexe.ajouter(numero)
             continue
         format_.diagnostiquees += 1
@@ -205,9 +194,8 @@ class Bilan:
         motif = ligne[_I["exclusion"]]
         if motif is None:
             self.retenues_avant_oppositions += 1
-        oppositions = self.contexte.oppositions
-        if oppositions is not None and cle_opposition(e.date_deces, e.code_lieu_deces, e.numero_acte) in oppositions:
-            motif = MOTIF_OPPOSITION
+        if self.contexte.oppositions is not None:
+            motif = motif_opposition(e, self.contexte.oppositions) or motif
         if motif is None:
             self.retenues += 1
         else:
@@ -246,21 +234,13 @@ def _bilan(enregistrements: Iterator[Enregistrement], contexte: Contexte) -> Bil
 # --- Rapport --------------------------------------------------------------------------
 
 
-def _empreinte_fichier(chemin: Path) -> str:
-    calcul = hashlib.sha256()
-    with open(chemin, "rb") as fichier:
-        for bloc in iter(lambda: fichier.read(1 << 20), b""):
-            calcul.update(bloc)
-    return calcul.hexdigest()
-
-
 def _lignes_du_fichier(chemin: Path, contexte: Contexte) -> list[Ligne]:
     zones = contexte.zones_ancrees
     oppositions = contexte.oppositions
     return [
         Ligne("fichier", "nom", chemin.name),
         Ligne("fichier", "octets", chemin.stat().st_size),
-        Ligne("fichier", "sha256", _empreinte_fichier(chemin)),
+        Ligne("fichier", "sha256", empreinte(chemin)),
         Ligne("contexte", "zones", "absentes" if zones is None else len(zones), "" if zones is None else "zones ancrées"),
         Ligne("contexte", "oppositions", "absentes" if oppositions is None else len(oppositions), "" if oppositions is None else "clés"),
     ]

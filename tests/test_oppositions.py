@@ -6,7 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.lecture import lire_fichier, lire_ligne
+from conftest import ENREGISTREMENTS, ESSAI, OPPOSITIONS
+from pipeline.lecture import lire_ligne
 from pipeline.oppositions import (
     cle_opposition,
     ecrire_oppositions,
@@ -16,8 +17,7 @@ from pipeline.oppositions import (
     ressource_oppositions,
 )
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
-LIGNE_1 = (FIXTURES / "deces_synthetique.txt").read_text(encoding="ascii").splitlines()[0]  # 20261028, 01001, 000000001
+LIGNE_1 = ESSAI.read_text(encoding="ascii").splitlines()[0]  # 20261028, 01001, 000000001
 
 # Format réel du fichier publié sur data.gouv.fr : UTF-8 avec BOM, séparateur « ; ».
 ENTETE_INSEE = "Date de décès;Code du lieu de décès;Numéro d'acte de décès"
@@ -30,8 +30,8 @@ def _ecrire_insee(chemin: Path, lignes: list[str], entete: str = ENTETE_INSEE) -
 
 def test_ligne_2_exclue() -> None:
     """oppositions_synthetique.csv donne le numéro 000000002 ; seule la ligne 2 est exclue."""
-    oppositions = lire_oppositions(FIXTURES / "oppositions_synthetique.csv")
-    motifs = {e.ligne: motif_opposition(e, oppositions) for e in lire_fichier(FIXTURES / "deces_synthetique.txt")}
+    oppositions = lire_oppositions(OPPOSITIONS)
+    motifs = {ligne: motif_opposition(e, oppositions) for ligne, e in ENREGISTREMENTS.items()}
     assert [ligne for ligne, motif in motifs.items() if motif] == [2]
     assert motifs[2] == "opposition"
 

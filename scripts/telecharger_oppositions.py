@@ -12,23 +12,15 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
 import tempfile
-import urllib.request
 from pathlib import Path
 
 from pipeline.oppositions import URL_JEU, ecrire_oppositions, lire_oppositions_insee, ressource_oppositions
+from pipeline.telechargement import telecharger
 
 RACINE = Path(__file__).resolve().parent.parent
 DESTINATION = RACINE / "data" / "interim" / "oppositions.csv"
 DELAI_SECONDES = 60
-ENTETES = {"User-Agent": "webmapping-deces/0.1 (script local)"}
-
-
-def telecharger(url: str, chemin: Path) -> None:
-    requete = urllib.request.Request(url, headers=ENTETES)
-    with urllib.request.urlopen(requete, timeout=DELAI_SECONDES) as reponse, open(chemin, "wb") as fichier:
-        shutil.copyfileobj(reponse, fichier)
 
 
 def main(arguments: list[str] | None = None) -> None:
@@ -38,10 +30,10 @@ def main(arguments: list[str] | None = None) -> None:
 
     with tempfile.TemporaryDirectory() as dossier:
         chemin_jeu = Path(dossier) / "jeu.json"
-        telecharger(URL_JEU, chemin_jeu)
+        telecharger(URL_JEU, chemin_jeu, DELAI_SECONDES)
         ressource = ressource_oppositions(json.loads(chemin_jeu.read_text(encoding="utf-8")))
         chemin_insee = Path(dossier) / "oppositions_insee.csv"
-        telecharger(ressource["url"], chemin_insee)
+        telecharger(ressource["url"], chemin_insee, DELAI_SECONDES)
         cles = lire_oppositions_insee(chemin_insee)
 
     destination.parent.mkdir(parents=True, exist_ok=True)

@@ -13,8 +13,6 @@ import pytest
 from shapely.geometry import MultiPolygon, Point, Polygon, box, mapping, shape
 
 from pipeline.contours import (
-    ANCRE_CALCULEE,
-    ANCRE_MANUELLE,
     COUPURES_SUD,
     AncreManuelle,
     Entite,
@@ -139,9 +137,9 @@ def test_ancre_manuelle(fabriquees: list[Entite]) -> None:
     zones = _par_zone(fabriquees)
     # sans ancre manuelle : ancre calculée, pour un pays comme pour un département
     for zone in ("PAYS:99001", "DEP:69"):
-        assert (zones[zone].ancre, zones[zone].source_ancre) == (ancre(zones[zone].geometrie), ANCRE_CALCULEE)
+        assert zones[zone].ancre == ancre(zones[zone].geometrie)
     # avec ancre manuelle : elle passe avant le centroïde, le contour et le nom de la source restent
-    assert (zones["COM:984"].ancre, zones["COM:984"].source_ancre) == ((69.5, -49.2), ANCRE_MANUELLE)
+    assert zones["COM:984"].ancre == (69.5, -49.2) != ancre(zones["COM:984"].geometrie)
     assert zones["COM:984"].nom == "Terres australes et antarctiques françaises"
     # zone sans contour : l'ancre manuelle la crée
     antilles = zones["PAYS:99425"]

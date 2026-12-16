@@ -24,13 +24,13 @@ from pathlib import Path
 
 import pytest
 
-RACINE = Path(__file__).resolve().parent.parent
+from conftest import RACINE
+from scripts.servir import TYPES  # les types MIME du serveur local, les mêmes ici
+
 WEB = RACINE / "web"
 PAQUETS = WEB / "data" / "paquets-2026-m11.json"
 ZONES = WEB / "data" / "zones.geojson"
 SERVIS = {"/web/": WEB, "/tests/web/": RACINE / "tests" / "web"}
-TYPES = {".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".json": "application/json",
-         ".geojson": "application/geo+json", ".png": "image/png", ".svg": "image/svg+xml", ".woff2": "font/woff2"}
 
 CANDIDATS = (
     r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe",

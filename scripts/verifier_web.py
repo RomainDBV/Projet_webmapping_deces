@@ -13,13 +13,13 @@ Affiche ensuite le poids de web/, tel quel et compressé (gzip, comme le serveur
 from __future__ import annotations
 
 import gzip
-import hashlib
 import json
 import re
 import sys
 from pathlib import Path
 
 from pipeline.export import COLONNES, VERSION
+from pipeline.fichiers import empreinte
 
 RACINE = Path(__file__).resolve().parent.parent
 WEB = RACINE / "web"
@@ -27,7 +27,7 @@ DATA = RACINE / "data"
 PAQUETS = WEB / "data" / "paquets-2026-m11.json"
 ZONES = WEB / "data" / "zones.geojson"
 
-EXTENSIONS = {".html", ".css", ".js", ".json", ".geojson", ".png", ".woff2"}
+EXTENSIONS = {".html", ".css", ".js", ".json", ".geojson", ".woff2"}
 NOMS = {"LICENSE", ".htaccess", ".gitkeep"}
 COMPRESSES = {".html", ".css", ".js", ".json", ".geojson"}  # le .htaccess compresse ces types
 CLES_EXPORT = {"version", "maille", "comptes", "zones", "colonnes", "paquets"}
@@ -48,10 +48,6 @@ def types_inattendus(liste: list[Path]) -> list[str]:
     return [f"type inattendu : {_nom(f)}" for f in liste if f.suffix not in EXTENSIONS and f.name not in NOMS]
 
 
-def _empreinte(chemin: Path) -> str:
-    return hashlib.sha256(chemin.read_bytes()).hexdigest()
-
-
 def copies_de_data(liste: list[Path], data: Path) -> list[str]:
     """Fichiers de web/ identiques à un fichier de data/ ; seules les tailles égales sont lues."""
     par_taille: dict[int, list[Path]] = {}
@@ -61,7 +57,7 @@ def copies_de_data(liste: list[Path], data: Path) -> list[str]:
     problemes = []
     for source in fichiers(data):
         for f in par_taille.get(source.stat().st_size, []):
-            if _empreinte(f) == _empreinte(source):
+            if empreinte(f) == empreinte(source):
                 problemes.append(f"copie de data/ : {_nom(f)} = {source.relative_to(data.parent).as_posix()}")
     return problemes
 

@@ -34,15 +34,6 @@ function verifier(obtenu, attendu) {
   }
 }
 
-function leve(corps) {
-  try {
-    corps();
-  } catch {
-    return;
-  }
-  throw new Error("aucune erreur levée");
-}
-
 // Export fabriqué : 4 zones, 6 paquets, 16 personnes.
 const EXPORT = {
   version: 1,

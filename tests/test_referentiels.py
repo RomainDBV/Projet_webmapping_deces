@@ -13,10 +13,9 @@ from pathlib import Path
 
 import pytest
 
-from pipeline.contours import SOURCES, empreinte
-
-RACINE = Path(__file__).resolve().parent.parent
-CONTOURS = RACINE / "data" / "raw" / "contours"
+from conftest import RACINE
+from pipeline.contours import SOURCES
+from pipeline.fichiers import empreinte
 
 FIGES = [
     # @etalab/decoupage-administratif 6.1.0, package/data/communes.json

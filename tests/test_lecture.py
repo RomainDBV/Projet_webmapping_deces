@@ -12,9 +12,9 @@ from pathlib import Path
 
 import pytest
 
+from conftest import ESSAI
 from pipeline.lecture import Format, LigneInvalide, lire_fichier
 
-ESSAI = Path(__file__).resolve().parent / "fixtures" / "deces_synthetique.txt"
 LIGNES = ESSAI.read_text(encoding="ascii").splitlines()
 N = len(LIGNES)
 

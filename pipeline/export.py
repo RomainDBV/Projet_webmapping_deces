@@ -23,6 +23,8 @@ from typing import Any
 
 import pandas as pd
 
+from pipeline.fichiers import ecrire_json
+
 VERSION = 1
 COLONNES = ("zone_naissance", "zone_deces", "periode_naissance", "periode_deces", "sexe", "poids")
 _ENTIERS = COLONNES[2:]
@@ -81,10 +83,7 @@ def depuis_dict(donnees: Mapping[str, Any]) -> Export:
 
 
 def ecrire(export: Export, chemin: Path | str) -> None:
-    chemin = Path(chemin)
-    texte = json.dumps(vers_dict(export), ensure_ascii=False, separators=(",", ":"))
-    chemin.parent.mkdir(parents=True, exist_ok=True)
-    chemin.write_text(texte + "\n", encoding="utf-8", newline="\n")
+    ecrire_json(vers_dict(export), chemin)
 
 
 def relire(chemin: Path | str) -> Export:

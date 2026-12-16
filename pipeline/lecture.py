@@ -14,6 +14,7 @@ from __future__ import annotations
 import hashlib
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from operator import itemgetter
 from pathlib import Path
 from typing import NamedTuple
 
@@ -26,6 +27,19 @@ UTF8 = "utf-8"
 LATIN1 = "latin-1"
 
 SEXES = {"1": 1, "2": 2}  # 1 homme, 2 femme
+
+CHAMPS = {  # positions des champs d'une ligne décodée, en caractères ; seul endroit où elles sont écrites
+    "nom": slice(0, 80),
+    "sexe": slice(80, 81),
+    "date_naissance": slice(81, 89),
+    "code_lieu_naissance": slice(89, 94),
+    "commune_naissance": slice(94, 124),
+    "pays_naissance": slice(124, 154),
+    "date_deces": slice(154, 162),
+    "code_lieu_deces": slice(162, 167),
+    "numero_acte": slice(167, 176),
+}
+_DECOUPER = itemgetter(*CHAMPS.values())  # une ligne → ses champs dans l'ordre de CHAMPS, en un appel
 
 
 class LigneInvalide(ValueError):
@@ -105,24 +119,20 @@ def lire_ligne(brute: str, numero: int) -> Enregistrement:
     """Découpe une ligne décodée, sans sa fin de ligne."""
     if not LONGUEUR_MIN <= len(brute) <= LONGUEUR_MAX:
         raise LigneInvalide(f"ligne {numero} : {len(brute)} caractères, attendu {LONGUEUR_MIN} à {LONGUEUR_MAX}")
-    sexe = SEXES.get(brute[80:81])
-    if sexe is None:
+    nom, sexe, date_naissance, code_naissance, commune, pays, date_deces, code_deces, acte = _DECOUPER(brute)
+    if sexe not in SEXES:
         raise LigneInvalide(f"ligne {numero} : sexe inconnu, attendu 1 ou 2")
-    date_naissance = brute[81:89]
-    date_deces = brute[154:162]
     return Enregistrement(
         ligne=numero,
-        sexe=sexe,
+        sexe=SEXES[sexe],
         date_naissance=date_naissance,
-        code_lieu_naissance=brute[89:94].strip(),
-        commune_naissance=brute[94:124].rstrip(),
-        pays_naissance=brute[124:154].rstrip(),
+        code_lieu_naissance=code_naissance.strip(),
+        commune_naissance=commune.rstrip(),
+        pays_naissance=pays.rstrip(),
         date_deces=date_deces,
-        code_lieu_deces=brute[162:167].strip(),
-        numero_acte=brute[167:176].rstrip(),
-        empreinte=empreinte_doublon(
-            brute[0:80], date_naissance, brute[89:94], date_deces, brute[162:167]
-        ),
+        code_lieu_deces=code_deces.strip(),
+        numero_acte=acte.rstrip(),
+        empreinte=empreinte_doublon(nom, date_naissance, code_naissance, date_deces, code_deces),
     )
 
 

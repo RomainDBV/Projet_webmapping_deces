@@ -18,6 +18,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
+from pipeline.fichiers import lire_table
 from pipeline.lecture import Enregistrement
 
 MOTIF = "opposition"
@@ -43,17 +44,8 @@ def ressource_oppositions(jeu: Mapping[str, Any]) -> Mapping[str, Any]:
 
 
 def _lire_csv(chemin: Path | str, separateur: str, colonnes: tuple[str, ...]) -> frozenset[Cle]:
-    cles: set[Cle] = set()
-    with open(chemin, encoding="utf-8-sig", newline="") as fichier:
-        lecteur = csv.reader(fichier, delimiter=separateur)
-        entete = tuple(next(lecteur, ()))
-        if entete != colonnes:
-            raise ValueError(f"{chemin} : colonnes {entete}, attendu {colonnes}")
-        for numero, ligne in enumerate(lecteur, start=2):
-            if len(ligne) != len(colonnes):
-                raise ValueError(f"{chemin}, ligne {numero} : {len(ligne)} champs, attendu {len(colonnes)}")
-            cles.add(cle_opposition(*ligne))
-    return frozenset(cles)
+    lignes = lire_table(chemin, colonnes, separateur)
+    return frozenset(cle_opposition(*(ligne[c] for c in colonnes)) for _, ligne in lignes)
 
 
 def lire_oppositions(chemin: Path | str) -> frozenset[Cle]:

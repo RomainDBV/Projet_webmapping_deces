@@ -5,13 +5,10 @@ Le fichier v_pays_territoire_2026.csv est figé par son empreinte (test_referent
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import pytest
 
+from conftest import REF
 from pipeline.pays import Pays, iso3_de_zone, lire_pays
-
-REF = Path(__file__).resolve().parent.parent / "data" / "ref"
 
 
 @pytest.fixture(scope="module")

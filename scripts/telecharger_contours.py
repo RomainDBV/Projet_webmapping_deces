@@ -13,22 +13,15 @@ arrête le script sans rien écrire : la source a changé, il faut la vérifier 
 from __future__ import annotations
 
 import argparse
-import shutil
-import urllib.request
 from pathlib import Path
 
-from pipeline.contours import SOURCES, Source, empreinte, verifier_source
+from pipeline.contours import SOURCES, Source, verifier_source
+from pipeline.fichiers import empreinte
+from pipeline.telechargement import telecharger
 
 RACINE = Path(__file__).resolve().parent.parent
 DESTINATION = RACINE / "data" / "raw" / "contours"
 DELAI_SECONDES = 120
-ENTETES = {"User-Agent": "webmapping-deces/0.1 (script local)"}
-
-
-def telecharger(url: str, chemin: Path) -> None:
-    requete = urllib.request.Request(url, headers=ENTETES)
-    with urllib.request.urlopen(requete, timeout=DELAI_SECONDES) as reponse, open(chemin, "wb") as fichier:
-        shutil.copyfileobj(reponse, fichier)
 
 
 def recuperer(source: Source, dossier: Path) -> Path:
@@ -38,7 +31,7 @@ def recuperer(source: Source, dossier: Path) -> Path:
         return chemin
     provisoire = chemin.with_name(chemin.name + ".tmp")
     try:
-        telecharger(source.url, provisoire)
+        telecharger(source.url, provisoire, DELAI_SECONDES)
         verifier_source(provisoire, source)
     except BaseException:
         provisoire.unlink(missing_ok=True)

@@ -6,26 +6,12 @@ L'attendu vient d'attendus.csv ; l'identifiant de chaque cas dit pourquoi la lig
 from __future__ import annotations
 
 import csv
-from pathlib import Path
 
 import pytest
 
-from pipeline.lecture import lire_fichier
-from pipeline.lieux import Lieu, Referentiel, charger_referentiel, lieu_de_deces, lieu_de_naissance, zone_du_departement
+from conftest import ATTENDUS, ENREGISTREMENTS, REF
+from pipeline.lieux import Lieu, Referentiel, lieu_de_deces, lieu_de_naissance, zone_du_departement
 from pipeline.pays import lire_pays
-
-RACINE = Path(__file__).resolve().parent.parent
-FIXTURES = RACINE / "tests" / "fixtures"
-REF = RACINE / "data" / "ref"
-
-with open(FIXTURES / "attendus.csv", encoding="utf-8", newline="") as _f:
-    ATTENDUS = {int(a["ligne"]): a for a in csv.DictReader(_f)}
-ENREGISTREMENTS = {e.ligne: e for e in lire_fichier(FIXTURES / "deces_synthetique.txt")}
-
-
-@pytest.fixture(scope="module")
-def referentiel() -> Referentiel:
-    return charger_referentiel(REF / "communes.json", REF / "cas_speciaux.csv")
 
 
 @pytest.mark.parametrize(

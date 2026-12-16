@@ -9,27 +9,20 @@ from __future__ import annotations
 import csv
 from pathlib import Path
 
-import pandas as pd
-
+from conftest import ESSAI, OPPOSITIONS
 from pipeline.lecture import lire_fichier
-from pipeline.lieux import INCONNU, NON_RENSEIGNE, charger_referentiel
+from pipeline.lieux import INCONNU, NON_RENSEIGNE, Referentiel
 from pipeline.oppositions import lire_oppositions
-from pipeline.principal import appliquer_oppositions, comptes, construire_table, main
+from pipeline.principal import main
 from pipeline.robustesse import ENTETE, Contexte, Ligne, diagnostiquer, ecrire_rapport
-
-RACINE = Path(__file__).resolve().parent.parent
-FIXTURES = RACINE / "tests" / "fixtures"
-ESSAI = FIXTURES / "deces_synthetique.txt"
-OPPOSITIONS = FIXTURES / "oppositions_synthetique.csv"
-REF = RACINE / "data" / "ref"
+from pipeline.table import appliquer_oppositions, comptes, construire_table
 
 
 def _section(lignes: list[Ligne], section: str) -> dict[str, object]:
     return {ligne.cle: ligne.valeur for ligne in lignes if ligne.section == section}
 
 
-def test_memes_comptes_que_la_chaine(tmp_path: Path) -> None:
-    referentiel = charger_referentiel(REF / "communes.json", REF / "cas_speciaux.csv")
+def test_memes_comptes_que_la_chaine(tmp_path: Path, referentiel: Referentiel) -> None:
     table = construire_table(lire_fichier(ESSAI), referentiel)
     presentes = set(table["zone_naissance"]) | set(table["zone_deces"])
     ancrees = frozenset(presentes - {INCONNU, NON_RENSEIGNE, "PAYS:INCONNU", "PAYS:99134"})

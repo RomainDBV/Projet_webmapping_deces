@@ -38,9 +38,7 @@ contours sont arrondies au millième de degré.
 
 from __future__ import annotations
 
-import csv
 import gzip
-import hashlib
 import json
 import math
 import re
@@ -56,6 +54,7 @@ from shapely.geometry import Point, Polygon, box, mapping, shape
 from shapely.geometry.base import BaseGeometry
 from shapely.ops import polylabel
 
+from pipeline.fichiers import ecrire_json, empreinte, lire_table
 from pipeline.lieux import INCONNU, NON_RENSEIGNE, zone_du_departement, zone_valide
 from pipeline.pays import PREFIXE_ZONE, Pays, lire_pays
 
@@ -81,8 +80,6 @@ SOURCE_PAYS = Source(
 SOURCES = (SOURCE_DEPARTEMENTS, SOURCE_PAYS)
 
 SOUVERAINETE_FRANCE = "FR1"
-ANCRE_CALCULEE = "calculee"
-ANCRE_MANUELLE = "manuelle"
 PRECISION = 0.001  # degré, environ 100 m
 DECIMALES_CONTOUR = 3
 DECIMALES_ANCRE = 4
@@ -134,18 +131,9 @@ class Entite:
     nom: str
     geometrie: BaseGeometry | None
     ancre: Ancre | None
-    source_ancre: str = ANCRE_CALCULEE  # calculee ou manuelle ; pas exportée
 
 
 # --- Sources -------------------------------------------------------------------------
-
-
-def empreinte(chemin: Path | str) -> str:
-    sha = hashlib.sha256()
-    with open(chemin, "rb") as fichier:
-        for bloc in iter(lambda: fichier.read(1 << 20), b""):
-            sha.update(bloc)
-    return sha.hexdigest()
 
 
 def verifier_source(chemin: Path | str, source: Source) -> None:
@@ -167,26 +155,27 @@ def lire_geojson(chemin: Path | str) -> list[dict[str, Any]]:
 # --- Tables de data/ref --------------------------------------------------------------
 
 
+def _verifier_statut(chemin: Path | str, numero: int, ligne: dict[str, str]) -> None:
+    if ligne["statut"] not in STATUTS:
+        raise ValueError(f"{chemin}, ligne {numero} : statut {ligne['statut']!r}, attendu {sorted(STATUTS)}")
+
+
 def _lignes(
     chemin: Path | str, colonnes: tuple[str, ...], pays_seulement: bool
 ) -> Iterator[tuple[int, dict[str, str]]]:
-    with open(chemin, encoding="utf-8", newline="") as fichier:
-        lecteur = csv.DictReader(fichier)
-        if tuple(lecteur.fieldnames or ()) != colonnes:
-            raise ValueError(f"{chemin} : colonnes {lecteur.fieldnames}, attendu {colonnes}")
-        vues: set[str] = set()
-        for numero, ligne in enumerate(lecteur, start=2):
-            zone = ligne["zone"]
-            if not zone_valide(zone) or zone in _ZONES_NON_DESSINEES:
-                raise ValueError(f"{chemin}, ligne {numero} : zone {zone!r} invalide ou jamais dessinée")
-            if pays_seulement and not zone.startswith(PREFIXE_ZONE):
-                raise ValueError(f"{chemin}, ligne {numero} : zone {zone!r}, attendu PAYS:99XXX")
-            if zone in vues:
-                raise ValueError(f"{chemin}, ligne {numero} : zone {zone} en double")
-            if ligne["statut"] not in STATUTS:
-                raise ValueError(f"{chemin}, ligne {numero} : statut {ligne['statut']!r}, attendu {sorted(STATUTS)}")
-            vues.add(zone)
-            yield numero, ligne
+    """Les lignes d'une table indexée par zone : zone dessinable, unique, statut connu."""
+    vues: set[str] = set()
+    for numero, ligne in lire_table(chemin, colonnes):
+        zone = ligne["zone"]
+        if not zone_valide(zone) or zone in _ZONES_NON_DESSINEES:
+            raise ValueError(f"{chemin}, ligne {numero} : zone {zone!r} invalide ou jamais dessinée")
+        if pays_seulement and not zone.startswith(PREFIXE_ZONE):
+            raise ValueError(f"{chemin}, ligne {numero} : zone {zone!r}, attendu PAYS:99XXX")
+        if zone in vues:
+            raise ValueError(f"{chemin}, ligne {numero} : zone {zone} en double")
+        _verifier_statut(chemin, numero, ligne)
+        vues.add(zone)
+        yield numero, ligne
 
 
 def lire_secours(chemin: Path | str) -> dict[str, Secours]:
@@ -219,17 +208,12 @@ def lire_ancres_manuelles(chemin: Path | str) -> dict[str, AncreManuelle]:
 def lire_transferts(chemin: Path | str) -> list[Transfert]:
     """Polygones à faire passer d'une entité Natural Earth à une autre, dans l'ordre du fichier."""
     transferts = []
-    with open(chemin, encoding="utf-8", newline="") as fichier:
-        lecteur = csv.DictReader(fichier)
-        if tuple(lecteur.fieldnames or ()) != COLONNES_TRANSFERTS:
-            raise ValueError(f"{chemin} : colonnes {lecteur.fieldnames}, attendu {COLONNES_TRANSFERTS}")
-        for numero, ligne in enumerate(lecteur, start=2):
-            de, vers = ligne["de"], ligne["vers"]
-            if not (_ADM0_A3.fullmatch(de) and _ADM0_A3.fullmatch(vers)) or de == vers:
-                raise ValueError(f"{chemin}, ligne {numero} : ADM0_A3 {de!r} → {vers!r} mal formés")
-            if ligne["statut"] not in STATUTS:
-                raise ValueError(f"{chemin}, ligne {numero} : statut {ligne['statut']!r}, attendu {sorted(STATUTS)}")
-            transferts.append(Transfert(de, vers, _coordonnees(chemin, numero, ligne), ligne["nom"]))
+    for numero, ligne in lire_table(chemin, COLONNES_TRANSFERTS):
+        de, vers = ligne["de"], ligne["vers"]
+        if not (_ADM0_A3.fullmatch(de) and _ADM0_A3.fullmatch(vers)) or de == vers:
+            raise ValueError(f"{chemin}, ligne {numero} : ADM0_A3 {de!r} → {vers!r} mal formés")
+        _verifier_statut(chemin, numero, ligne)
+        transferts.append(Transfert(de, vers, _coordonnees(chemin, numero, ligne), ligne["nom"]))
     return transferts
 
 
@@ -338,7 +322,7 @@ def _zone_dessinee(zone: str, nom: str, geometrie: BaseGeometry) -> Entite:
     reduite = reduire(geometrie)
     if reduite.is_empty:
         raise ValueError(f"{zone} ({nom}) : contour vide une fois arrondi")
-    return Entite(zone, nom, reduite, ancre(reduite), ANCRE_CALCULEE)
+    return Entite(zone, nom, reduite, ancre(reduite))
 
 
 def ajuster_a_la_france(natural_earth: list[dict[str, Any]], france: BaseGeometry) -> list[dict[str, Any]]:
@@ -429,7 +413,7 @@ def construire_entites(
             raise ValueError(f"{zone} : entité Natural Earth {s.adm0_a3} absente ou française")
         dessinee = _zone_dessinee(zone, s.nom, shape(par_adm0[s.adm0_a3]["geometry"]))
         if s.adm0_a3 in prises:
-            dessinee = Entite(zone, s.nom, None, dessinee.ancre, dessinee.source_ancre)
+            dessinee = Entite(zone, s.nom, None, dessinee.ancre)
         prises.add(s.adm0_a3)
         zones.append(dessinee)
 
@@ -452,10 +436,10 @@ def construire_entites(
 def avec_ancre_manuelle(entite: Entite | None, zone: str, manuelle: AncreManuelle) -> Entite:
     """La zone avec l'ancre manuelle à la place de la sienne ; la zone seule si elle n'existait pas."""
     if entite is None:
-        return Entite(zone, manuelle.nom, None, manuelle.ancre, ANCRE_MANUELLE)
+        return Entite(zone, manuelle.nom, None, manuelle.ancre)
     if entite.geometrie is not None and not entite.geometrie.contains(Point(manuelle.ancre)):
         raise ValueError(f"{zone} : ancre manuelle {manuelle.ancre} hors de son contour")
-    return Entite(zone, entite.nom, entite.geometrie, manuelle.ancre, ANCRE_MANUELLE)
+    return Entite(zone, entite.nom, entite.geometrie, manuelle.ancre)
 
 
 def charger_entites(
@@ -494,7 +478,4 @@ def vers_geojson(entites: list[Entite]) -> dict[str, Any]:
 
 
 def ecrire_zones(entites: list[Entite], chemin: Path | str) -> None:
-    chemin = Path(chemin)
-    texte = json.dumps(vers_geojson(entites), ensure_ascii=False, separators=(",", ":"))
-    chemin.parent.mkdir(parents=True, exist_ok=True)
-    chemin.write_text(texte + "\n", encoding="utf-8", newline="\n")
+    ecrire_json(vers_geojson(entites), chemin)

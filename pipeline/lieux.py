@@ -15,16 +15,18 @@ Un lieu de décès vide donne NON_RENSEIGNE, avant toute autre règle.
 
 from __future__ import annotations
 
-import csv
 import json
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from pipeline.fichiers import lire_table
+
 DROM = frozenset({"971", "972", "973", "974", "976"})
 COLLECTIVITES = frozenset({"975", "977", "978", "984", "986", "987", "988", "989"})
 
+COLONNES_CAS_SPECIAUX = ("code", "libelle", "zone", "motif", "statut")
 TOUS_LIBELLES = "*"
 JOKER = "X"
 LONGUEUR_CODE = 5
@@ -87,18 +89,17 @@ def _verifier_code_de_table(code: str, libelle: str) -> str | None:
 
 def lire_cas_speciaux(chemin: Path | str) -> dict[tuple[str, str], str]:
     table: dict[tuple[str, str], str] = {}
-    with open(chemin, encoding="utf-8", newline="") as fichier:
-        for numero, ligne in enumerate(csv.DictReader(fichier), start=2):
-            cle = (ligne["code"], ligne["libelle"])
-            zone = ligne["zone"]
-            erreur = _verifier_code_de_table(*cle)
-            if erreur:
-                raise ValueError(f"{chemin}, ligne {numero} : {erreur}")
-            if cle in table:
-                raise ValueError(f"{chemin}, ligne {numero} : clé {cle} en double")
-            if not zone_valide(zone):
-                raise ValueError(f"{chemin}, ligne {numero} : zone mal formée {zone!r}")
-            table[cle] = zone
+    for numero, ligne in lire_table(chemin, COLONNES_CAS_SPECIAUX):
+        cle = (ligne["code"], ligne["libelle"])
+        zone = ligne["zone"]
+        erreur = _verifier_code_de_table(*cle)
+        if erreur:
+            raise ValueError(f"{chemin}, ligne {numero} : {erreur}")
+        if cle in table:
+            raise ValueError(f"{chemin}, ligne {numero} : clé {cle} en double")
+        if not zone_valide(zone):
+            raise ValueError(f"{chemin}, ligne {numero} : zone mal formée {zone!r}")
+        table[cle] = zone
     return table
 
 

@@ -16,13 +16,13 @@
 
 # Cache : les noms de fichiers ne changent pas d'une version à l'autre, donc le navigateur
 # garde sa copie mais la revérifie à chaque visite (réponse 304, sans contenu, si rien n'a
-# changé) ; une mise à jour se voit tout de suite. Polices et images de Leaflet ne changent
-# pas : 30 jours. Sans ETag, la revérification se fait sur la date (l'ETag que la
-# compression modifie la ferait échouer).
+# changé) ; une mise à jour se voit tout de suite. Les polices ne changent pas : 30 jours.
+# Sans ETag, la revérification se fait sur la date (l'ETag que la compression modifie la
+# ferait échouer).
 FileETag None
 <IfModule mod_headers.c>
   Header set Cache-Control "no-cache"
-  <FilesMatch "\.(woff2|png)$">
+  <FilesMatch "\.woff2$">
     Header set Cache-Control "public, max-age=2592000"
   </FilesMatch>
   Header set X-Content-Type-Options "nosniff"

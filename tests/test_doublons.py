@@ -2,25 +2,21 @@
 
 from __future__ import annotations
 
-import csv
-from pathlib import Path
-
 import pytest
 
-from pipeline.doublons import marquer_doublons
-from pipeline.lecture import lire_fichier, lire_ligne
+from conftest import ATTENDUS, ENREGISTREMENTS, ESSAI
+from pipeline.doublons import Doublons
+from pipeline.lecture import lire_ligne
 
-FIXTURES = Path(__file__).resolve().parent / "fixtures"
-LIGNE_1 = (FIXTURES / "deces_synthetique.txt").read_text(encoding="ascii").splitlines()[0]
+LIGNE_1 = ESSAI.read_text(encoding="ascii").splitlines()[0]
 
 
 def test_lignes_19_et_36_doublons() -> None:
     """La ligne 19 copie la ligne 1, la ligne 36 copie la ligne 22 (exclue) : seule la deuxième occurrence est un doublon."""
-    enregistrements = list(lire_fichier(FIXTURES / "deces_synthetique.txt"))
-    with open(FIXTURES / "attendus.csv", encoding="utf-8", newline="") as f:
-        attendus = [a["doublon"] == "oui" for a in csv.DictReader(f)]
-    doublons = marquer_doublons(e.empreinte for e in enregistrements)
-    assert doublons == attendus
+    enregistrements = list(ENREGISTREMENTS.values())
+    vues = Doublons()
+    doublons = [vues.deja_vue(e.empreinte) for e in enregistrements]
+    assert doublons == [a["doublon"] == "oui" for a in ATTENDUS.values()]
     assert [e.ligne for e, d in zip(enregistrements, doublons) if d] == [19, 36]
 
 

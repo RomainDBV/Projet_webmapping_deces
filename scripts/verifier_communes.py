@@ -20,14 +20,11 @@ import sys
 from collections import defaultdict
 from pathlib import Path
 
+from pipeline.lieux import COLLECTIVITES, DROM
+
 RACINE = Path(__file__).resolve().parent.parent
 TYPES = {"commune-actuelle", "commune-deleguee", "commune-associee", "arrondissement-municipal"}
-DEPARTEMENTS = (
-    {f"{n:02d}" for n in range(1, 96) if n != 20}
-    | {"2A", "2B"}
-    | {"971", "972", "973", "974", "976"}
-    | {"975", "977", "978", "984", "986", "987", "988", "989"}
-)
+DEPARTEMENTS = {f"{n:02d}" for n in range(1, 96) if n != 20} | {"2A", "2B"} | DROM | COLLECTIVITES
 
 
 def ecarts(communes: object) -> list[str]:

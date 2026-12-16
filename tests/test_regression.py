@@ -16,16 +16,15 @@ from pathlib import Path
 import pytest
 from shapely.geometry import Point, shape
 
+from conftest import CONTOURS, RACINE, REF
 from pipeline.contours import SOURCES
 from pipeline.export import relire
 from pipeline.lecture import Format
 from pipeline.pays import iso3_de_zone, lire_pays
-from pipeline.principal import comptes, contours, exporter, lire_personnes, personnes_retenues, preparer
+from pipeline.principal import contours, exporter, preparer
+from pipeline.table import comptes, lire_personnes, personnes_retenues
 
-RACINE = Path(__file__).resolve().parent.parent
 FICHIER = RACINE / "data" / "raw" / "deces-2026-m11.txt"
-REF = RACINE / "data" / "ref"
-CONTOURS = RACINE / "data" / "raw" / "contours"
 
 ATTENDU = {
     "longueurs des lignes": {198: 55_249},
@@ -62,13 +61,11 @@ ATTENDU = {
     not all((CONTOURS / s.fichier).exists() for s in SOURCES),
     reason="contours absents de data/raw/contours/ : python scripts/telecharger_contours.py",
 )
-def test_chiffres_de_controle_novembre(tmp_path: Path) -> None:
+def test_chiffres_de_controle_novembre(tmp_path: Path, oppositions_vides: Path) -> None:
     personnes_parquet, zones_geojson = tmp_path / "personnes.parquet", tmp_path / "zones.geojson"
-    sans_oppositions = tmp_path / "oppositions.csv"
-    sans_oppositions.write_text("date_deces,code_lieu_deces,numero_acte\n", encoding="utf-8", newline="\n")
     format_ = Format()
     preparer(FICHIER, personnes_parquet, format_=format_)
-    exports = [exporter(personnes_parquet, sans_oppositions, tmp_path / f"{n}x{d}.json", n, d) for n, d in [(1, 1), (60, 12)]]
+    exports = [exporter(personnes_parquet, oppositions_vides, tmp_path / f"{n}x{d}.json", n, d) for n, d in [(1, 1), (60, 12)]]
     contours(CONTOURS, zones_geojson)
 
     table = lire_personnes(personnes_parquet)
