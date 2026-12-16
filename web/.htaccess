@@ -1,0 +1,29 @@
+# Réglages d'Apache pour le site sur alwaysdata (docs/deploiement.md).
+# Chaque bloc est ignoré si son module manque : le site marche aussi sans ce fichier.
+# En cas d'erreur 500, lire /home/COMPTE/admin/logs/apache/apache.log, ou retirer ce fichier.
+
+# Types : Apache ne connaît pas .geojson ; les modules JavaScript et les données en UTF-8.
+<IfModule mod_mime.c>
+  AddType application/geo+json .geojson
+  AddType font/woff2 .woff2
+  AddCharset utf-8 .html .css .js .json .geojson
+</IfModule>
+
+# Compression : les données (3 Mo) passent sous le Mo.
+<IfModule mod_deflate.c>
+  AddOutputFilterByType DEFLATE text/html text/css text/javascript application/javascript application/json application/geo+json
+</IfModule>
+
+# Cache : les noms de fichiers ne changent pas d'une version à l'autre, donc le navigateur
+# garde sa copie mais la revérifie à chaque visite (réponse 304, sans contenu, si rien n'a
+# changé) ; une mise à jour se voit tout de suite. Polices et images de Leaflet ne changent
+# pas : 30 jours. Sans ETag, la revérification se fait sur la date (l'ETag que la
+# compression modifie la ferait échouer).
+FileETag None
+<IfModule mod_headers.c>
+  Header set Cache-Control "no-cache"
+  <FilesMatch "\.(woff2|png)$">
+    Header set Cache-Control "public, max-age=2592000"
+  </FilesMatch>
+  Header set X-Content-Type-Options "nosniff"
+</IfModule>

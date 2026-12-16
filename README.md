@@ -69,3 +69,4 @@ l'Ukraine. L'ancre de chaque zone est le centroïde de son plus grand polygone, 
 une ancre manuelle (`data/ref/ancres_manuelles.csv`).
 Règles et décisions du projet : l'essentiel dans `CLAUDE.md`, le détail dans `docs/decisions.md` ;
 le fichier INSEE et sa robustesse dans `docs/robustesse.md`.
+Mise en ligne sur alwaysdata : `docs/deploiement.md`.

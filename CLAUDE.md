@@ -28,6 +28,7 @@ python scripts/telecharger_contours.py      # Etalab et Natural Earth → data/r
 python -m pipeline.principal contours       # contours + data/ref → web/data/zones.geojson
 python -m pipeline.principal robustesse     # diagnostic des fichiers bruts → data/interim/robustesse/
 python scripts/servir.py                    # site en local : http://localhost:8000/
+python scripts/verifier_web.py              # web/ avant envoi : rien de data/, chemins relatifs, poids
 python -m pytest -q                         # tous les tests ; régression OK/ÉCHEC : docs/regression.md
 ```
 
@@ -35,10 +36,10 @@ python -m pytest -q                         # tous les tests ; régression OK/É
 
 ```
 pipeline/    lecture, dates, lieux, pays, doublons, oppositions, paquets, export, contours, robustesse ; principal (commandes)
-scripts/     téléchargements (oppositions, contours), serveur local, verifier_communes.py
+scripts/     téléchargements (oppositions, contours), serveur local, verifier_communes.py, verifier_web.py
 data/        raw/ (bruts, non suivis), ref/ (référentiels et tables de décisions), interim/ (Parquet, rapports)
 tests/       test_regression.py, une règle par brique sur fixtures/ (fichier d'essai), test_referentiels.py, test_web.py et web/ (flux.js, clics)
-web/         seul dossier déployé : index.html, css/, js/ (flux.js pur, carte.js, animation.js, aide.js), lib/ (Leaflet, Roboto, Merriweather), data/
+web/         seul dossier déployé : index.html, .htaccess, css/, js/ (flux.js pur, carte.js, animation.js, aide.js), lib/ (Leaflet, Roboto, Merriweather), data/
 docs/        la documentation, ci-dessous
 ```
 
@@ -49,6 +50,7 @@ docs/        la documentation, ci-dessous
 - `docs/comprendre.md` : le projet expliqué, du fichier brut à la carte.
 - `docs/regression.md` : commande de régression, vérifications visuelles, code à simplifier.
 - `docs/tests.md` : les tests et leurs cas.
+- `docs/deploiement.md` : mise en ligne sur alwaysdata (site statique, SFTP), mise à jour, vérifications une fois en ligne.
 
 ## Conventions essentielles
 
