@@ -160,7 +160,7 @@ def _affichage(mode: str, zone: str | None, seuil: int) -> tuple[list[list[int]]
     """Les paquets que la page doit afficher avec les réglages par défaut, sauf le seuil,
     recalculés ici sans le JavaScript, et le nombre de flux candidats (avant le seuil) : gouttes
     masquées, deux bouts ancrés, en vue d'ensemble les flux de la zone s'il y en a une, flux d'au
-    moins `seuil` personnes, 1 000 flux au plus."""
+    moins `seuil` personnes, sans maximum."""
     export = json.loads(PAQUETS.read_text(encoding="utf-8"))
     entites = json.loads(ZONES.read_text(encoding="utf-8"))["features"]
     ancrees = {e["properties"]["zone"] for e in entites if e["properties"]["zone"] and e["properties"]["ancre"]}
@@ -176,7 +176,6 @@ def _affichage(mode: str, zone: str | None, seuil: int) -> tuple[list[list[int]]
     for p in paquets:
         poids[(p[0], p[1])] = poids.get((p[0], p[1]), 0) + p[5]
     gardes = {couple for couple, n in poids.items() if n >= seuil}
-    assert len(gardes) <= 1000, "le maximum par défaut couperait : refaire ce calcul"
     return [p for p in paquets if (p[0], p[1]) in gardes], len(poids)
 
 
@@ -210,7 +209,7 @@ def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str,
     assert "Déjà mortes à cette date" in _simple(_texte(dom, "legende"))
     assert _simple(_texte(dom, "nombre-flux")) == f"{_nombre(len(couples))} flux affichés sur {_nombre(candidats)}"
     assert _simple(_valeur(dom, "saisie-seuil")) == str(seuil)
-    assert _simple(_valeur(dom, "saisie-max")) == "1 000"  # le maximum par défaut, qui ne coupe rien ici
+    assert _valeur(dom, "saisie-max") == "tous"  # pas de maximum par défaut
     assert _valeur(dom, "saisie-personnes") == "2,5"  # apparence : virgule décimale
     visibles = re.sub(r"<script.*?</script>|<[^>]+>", " ", dom, flags=re.S)
     visibles += " ".join(re.findall(r'(?:data-aide|aria-label|title)="([^"]*)"', dom))  # infobulles et libellés
@@ -223,7 +222,8 @@ def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str,
 def test_interactions_de_la_carte(serveur: str, tmp_path: Path) -> None:
     """Clics de souris dans un cadre : clic dans la mer (désélectionne), sur une zone (la choisit),
     repli et réouverture du panneau des flux (la carte et l'animation prennent la place) ;
-    réglages au curseur et au clavier (valeur exacte, bornes, saisie invalide) ; infobulle « ? » ;
+    réglages au curseur et au clavier (valeur exacte, bornes, saisie invalide) ; flux non tracés
+    (tableau replié) et cercles non tracés ; infobulle « ? » ;
     polices servies avec le site. Voir tests/web/test_carte.html."""
     resultat = _texte(_dom(f"{serveur}/tests/web/test_carte.html", tmp_path), "resultat")
     echecs = [ligne for ligne in resultat.splitlines() if ligne.startswith("ECHEC")]

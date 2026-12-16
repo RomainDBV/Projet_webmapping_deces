@@ -370,11 +370,12 @@ test("état de l'adresse : valeurs par défaut du mode non écrites, seuil et ma
   const defaut = flux.etatParDefaut;
   const avec = (mode, changements) => ({ ...defaut(mode), ...changements });
   verifier(flux.lireEtat(""), defaut("ensemble"));
-  verifier([defaut("ensemble").seuil, defaut("nes_ici").seuil, defaut("morts_ici").sens, defaut().max], [50, 1, "remonter", 1000]);
-  verifier([defaut().zone, defaut().boucles, defaut().tracer], [null, false, true]); // gouttes masquées, flux tracés
+  verifier([defaut("ensemble").seuil, defaut("nes_ici").seuil, defaut("morts_ici").sens, defaut().max === Infinity], [50, 1, "remonter", true]); // pas de maximum
+  verifier([defaut().zone, defaut().boucles, defaut().tracer, defaut().tracerCercles], [null, false, true, true]); // gouttes masquées, flux et cercles tracés
   verifier(flux.lireEtat("#mode=morts_ici&zone=DEP:2A&boucles=1"), avec("morts_ici", { zone: "DEP:2A", boucles: true }));
   verifier(flux.lireEtat("#mode=nimporte&zone=DEP:13&boucles=0"), avec("ensemble", { zone: "DEP:13" }));
   verifier(flux.lireEtat("#mode=ensemble&seuil=20&sens=remonter&tracer=0"), avec("ensemble", { tracer: false, seuil: 20, sens: "remonter" }));
+  verifier(flux.lireEtat("#demicercles=0&cercles=30"), avec("ensemble", { tracerCercles: false, apparence: { ...defaut().apparence, cercles: 30 } }));
   // seuil et maximum gardés tels quels, même entre deux crans ; ce qui ne vaut rien prend la valeur par défaut du mode
   verifier(flux.lireEtat("#mode=nes_ici&seuil=7&max=300&sens=nul"), avec("nes_ici", { seuil: 7, max: 300 }));
   verifier(flux.lireEtat("#seuil=15.4").seuil, 15);
@@ -387,10 +388,10 @@ test("état de l'adresse : valeurs par défaut du mode non écrites, seuil et ma
   verifier(flux.ecrireEtat(avec("morts_ici", { zone: "DEP:13" })), "#mode=morts_ici&zone=DEP:13");
   verifier(flux.ecrireEtat(avec("nes_ici", { zone: "DEP:75", seuil: 10 })), "#mode=nes_ici&zone=DEP:75&seuil=10");
   verifier(flux.ecrireEtat(avec("ensemble", { seuil: 15, max: 7 })), "#mode=ensemble&seuil=15&max=7");
-  const tout = avec("ensemble", { boucles: true, tracer: false, seuil: 20, max: Infinity, sens: "remonter", apparence: { ...defaut().apparence, cercles: 30 } });
-  verifier(flux.ecrireEtat(tout), "#mode=ensemble&boucles=1&tracer=0&seuil=20&max=tous&sens=remonter&cercles=30");
-  const relu = flux.lireEtat(flux.ecrireEtat(tout));
-  verifier([relu, relu.max === Infinity], [tout, true]);
+  verifier([flux.ecrireEtat(avec("ensemble", { max: Infinity })), flux.ecrireEtat(avec("ensemble", { max: 1000 }))], ["#mode=ensemble", "#mode=ensemble&max=1000"]);
+  const tout = avec("ensemble", { boucles: true, tracer: false, tracerCercles: false, seuil: 20, max: 200, sens: "remonter", apparence: { ...defaut().apparence, cercles: 30 } });
+  verifier(flux.ecrireEtat(tout), "#mode=ensemble&boucles=1&tracer=0&demicercles=0&seuil=20&max=200&sens=remonter&cercles=30");
+  verifier(flux.lireEtat(flux.ecrireEtat(tout)), tout);
 });
 
 lignes.push(`BILAN ${lignes.length - echecs} réussis, ${echecs} échecs`);

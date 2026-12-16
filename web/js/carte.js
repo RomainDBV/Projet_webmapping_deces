@@ -1,9 +1,9 @@
 // Carte Leaflet : fond, zones cliquables (un carré pour une zone sans contour ; un clic dans le
 // vide désélectionne), choix du mode, flux pondérés et gouttes des personnes nées et mortes dans
 // la même zone, demi-cercles aux deux bouts, étiquettes des plus gros cercles, recentrage sur la
-// zone choisie, réglages (gouttes, flux tracés ou non, seuil, nombre maximum de flux, apparence ;
-// chaque curseur a son champ, pour taper une valeur exacte), tableau des flux affichés dont le
-// survol allume le flux. Tout ce qui est affiché part du même
+// zone choisie, réglages (gouttes, flux et cercles tracés ou non, seuil, nombre maximum de flux,
+// apparence ; chaque curseur a son champ, pour taper une valeur exacte), tableau des flux
+// affichés dont le survol allume le flux, replié quand les flux ne sont pas tracés. Tout ce qui est affiché part du même
 // filtre (`affichage` dans flux.js). Cercles et personnes animées sont dessinés par animation.js,
 // les infobulles « ? » par aide.js ; les calculs sont dans flux.js. Ce module ne fait que dessiner
 // et relier les commandes.
@@ -71,6 +71,8 @@ const MOTIFS = {
 };
 const AIDE_CERCLES =
   "La surface d'un demi-cercle est proportionnelle au nombre de personnes : à gauche celles nées dans la zone, à droite celles qui y sont mortes. Pendant la lecture, le bleu se vide à chaque naissance et l'orange se remplit à chaque décès.";
+// Cases à cocher des réglages : identifiant → clé de l'état.
+const CASES = { boucles: "boucles", tracer: "tracer", "tracer-cercles": "tracerCercles" };
 const GROUPES = [
   ["DEP:", "Départements"],
   ["COM:", "Collectivités d'outre-mer"],
@@ -115,6 +117,7 @@ let tri = { cle: "poids", croissant: false };
 let couleurs = {};
 let personnesRetenues = 0; // toutes les personnes de l'export
 let crans = { seuil: [1], max: [Infinity] }; // valeurs des positions des deux curseurs, refaites à chaque dessin
+let tracerSuivi = true; // « Tracer les flux » tel que le panneau des flux l'a suivi (ouvert au chargement)
 // Bornes des valeurs tapées au clavier ; celles de l'apparence sont dans APPARENCE. Le seuil va
 // jusqu'au plus fort flux candidat (refait à chaque dessin), le maximum n'a pas de plafond.
 const limites = { seuil: { min: 1, max: Infinity }, max: { min: 1, tous: true } };
@@ -383,9 +386,9 @@ function dessinerFlux() {
   }
   // Les demi-cercles sont dessinés par animation.js ; ici, un cercle transparent par zone, du
   // rayon du plus grand de ses deux demi-cercles, porte l'infobulle et le clic (les plus petits,
-  // ajoutés en dernier, passent devant).
+  // ajoutés en dernier, passent devant). Sans cercles tracés, ni cible ni infobulle.
   const parZone = new Map();
-  for (const a of anneaux) parZone.set(a.zone, { ...parZone.get(a.zone), [a.bout]: a.poids });
+  for (const a of etat.tracerCercles ? anneaux : []) parZone.set(a.zone, { ...parZone.get(a.zone), [a.bout]: a.poids });
   for (const [zone, t] of [...parZone].sort((p, q) => Math.max(q[1].naissance ?? 0, q[1].deces ?? 0) - Math.max(p[1].naissance ?? 0, p[1].deces ?? 0))) {
     const cible = L.circleMarker(zones.get(zone).ancre, {
       radius: rayon(Math.max(t.naissance ?? 0, t.deces ?? 0), maxCercle, rayonMax, RAYON_MIN),
@@ -431,12 +434,13 @@ function effacerSurlignage() {
 /**
  * Étiquettes des plus gros cercles visibles : nom de la zone et totaux (losange bleu pour
  * les naissances, orange pour les décès). Replacées à chaque déplacement ou zoom : plus on
- * zoome, plus il y a de place. Leur nombre maximum est un réglage d'apparence.
+ * zoome, plus il y a de place. Leur nombre maximum est un réglage d'apparence ; sans cercles
+ * tracés, pas d'étiquettes.
  */
 function poserEtiquettes() {
   calqueEtiquettes.replaceChildren();
   const limite = etat.apparence.noms;
-  if (!dernierDessin || dernierDessin.maxCercle === 0 || limite === 0) return;
+  if (!dernierDessin || dernierDessin.maxCercle === 0 || limite === 0 || !etat.tracerCercles) return;
   const taille = carte.getSize();
   const totaux = new Map();
   for (const { zone, bout, poids } of dernierDessin.anneaux) {
@@ -616,20 +620,23 @@ function legendeEpaisseurs(maxTrait) {
   return dessin;
 }
 
-/** Légende sobre : les symboles affichés, puis les tailles et les épaisseurs en valeurs rondes. */
+/** Légende sobre : les symboles affichés (cercles et flux s'ils sont tracés), puis les tailles et les épaisseurs en valeurs rondes. */
 function ecrireLegende(dessin) {
   const legende = document.getElementById("legende");
   if (!dessin || dessin.maxCercle === 0) {
     legende.replaceChildren();
     return;
   }
-  const symboles = element("ul", "symboles",
-    ligneDeLegende([demiCercle("naissance", false)], "Personnes nées dans la zone"),
-    ligneDeLegende([demiCercle("deces", false)], "Personnes mortes dans la zone"),
-    ligneDeLegende([demiCercle("naissance", true)], "Pas encore nées à cette date"),
-    ligneDeLegende([demiCercle("deces", true)], "Déjà mortes à cette date"),
-    ligneDeLegende([svg("circle", { cx: 14, cy: 10, r: 3, fill: couleurs.vivant, stroke: couleurs.surface, "stroke-width": 1 })], "Personnes en vie"),
-  );
+  const symboles = element("ul", "symboles");
+  if (etat.tracerCercles) {
+    symboles.append(
+      ligneDeLegende([demiCercle("naissance", false)], "Personnes nées dans la zone"),
+      ligneDeLegende([demiCercle("deces", false)], "Personnes mortes dans la zone"),
+      ligneDeLegende([demiCercle("naissance", true)], "Pas encore nées à cette date"),
+      ligneDeLegende([demiCercle("deces", true)], "Déjà mortes à cette date"),
+    );
+  }
+  symboles.append(ligneDeLegende([svg("circle", { cx: 14, cy: 10, r: 3, fill: couleurs.vivant, stroke: couleurs.surface, "stroke-width": 1 })], "Personnes en vie"));
   if (etat.tracer) {
     if (etat.mode === "ensemble" && etat.zone) {
       if (dessin.arcs.some((f) => roleDansZone(f, etat.zone) === "part")) symboles.append(ligneDeLegende([trait(couleurs.naissance)], "Flux qui partent de la zone"));
@@ -643,7 +650,8 @@ function ecrireLegende(dessin) {
       symboles.append(ligneDeLegende([svg("polyline", { points, fill: "none", stroke: couleurs.rail, "stroke-opacity": 0.7, "stroke-width": 1.5, "stroke-linejoin": "round" })], "Nées et mortes dans la même zone"));
     }
   }
-  const morceaux = [symboles, element("p", "legende-titre", "Personnes par zone ", boutonAide(AIDE_CERCLES)), legendeCercles(dessin.maxCercle)];
+  const morceaux = [symboles];
+  if (etat.tracerCercles) morceaux.push(element("p", "legende-titre", "Personnes par zone ", boutonAide(AIDE_CERCLES)), legendeCercles(dessin.maxCercle));
   if (etat.tracer && dessin.maxTrait > 0) morceaux.push(element("p", "legende-titre", "Personnes par flux"), legendeEpaisseurs(dessin.maxTrait));
   legende.replaceChildren(...morceaux);
 }
@@ -770,8 +778,7 @@ function brancherSaisies() {
 /** Les commandes reprennent l'état : celui de l'adresse, sinon les valeurs par défaut. */
 function synchroniserCommandes() {
   for (const radio of document.querySelectorAll('input[name="mode"]')) radio.checked = radio.value === etat.mode;
-  document.getElementById("boucles").checked = etat.boucles;
-  document.getElementById("tracer").checked = etat.tracer;
+  for (const [id, cle] of Object.entries(CASES)) document.getElementById(id).checked = etat[cle];
   document.getElementById("choix-zone").value = zones.has(etat.zone) ? etat.zone : "";
   document.getElementById("sens").value = etat.sens;
   for (const curseur of document.querySelectorAll("[data-apparence]")) curseur.value = String(etat.apparence[curseur.dataset.apparence]);
@@ -783,6 +790,11 @@ function mettreAJour({ recentrer: aRecentrer = false } = {}) {
   if (etat.zone && !zones.has(etat.zone)) etat.zone = null;
   history.replaceState(null, "", ecrireEtat(etat));
   synchroniserCommandes();
+  // Le tableau des flux suit « Tracer les flux » quand il change : replié sans flux, rouvert avec.
+  if (etat.tracer !== tracerSuivi) {
+    tracerSuivi = etat.tracer;
+    ouvrirPanneauFlux(etat.tracer);
+  }
   restylerZones();
   const dessin = dessinerFlux();
   dernierDessin = dessin;
@@ -796,6 +808,7 @@ function mettreAJour({ recentrer: aRecentrer = false } = {}) {
     maille: donnees.maille,
     ancres: ancresMetres,
     anneaux: dessin ? dessin.anneaux.map(({ zone, bout, poids }) => ({ rang: rangs.get(zone), bout, poids })) : [],
+    cercles: etat.tracerCercles,
     sens: etat.sens,
     rayonDe: (poids) => rayon(poids, dessin.maxCercle, etat.apparence.cercles, RAYON_MIN),
     rayonPersonne: etat.apparence.personnes,
@@ -820,18 +833,22 @@ function deselectionner() {
   mettreAJour();
 }
 
-/** Le panneau des flux se replie et se rouvre ; la carte reprend la place libérée. */
+/** Ouvre ou replie le panneau des flux ; la carte reprend la place libérée. */
+function ouvrirPanneauFlux(ouvert) {
+  const bouton = document.getElementById("replier-flux");
+  bouton.setAttribute("aria-expanded", String(ouvert));
+  bouton.textContent = ouvert ? "Replier ›" : "Flux ‹";
+  bouton.title = ouvert ? "Replier le tableau des flux" : "Ouvrir le tableau des flux";
+  document.getElementById("panneau-flux").classList.toggle("replie", !ouvert);
+  document.getElementById("contenu-flux").hidden = !ouvert;
+  carte.invalidateSize();
+}
+
+/** Le bouton du panneau des flux le replie et le rouvre, quel que soit le réglage des flux. */
 function brancherPanneauFlux() {
-  const panneau = document.getElementById("panneau-flux");
   const bouton = document.getElementById("replier-flux");
   bouton.addEventListener("click", () => {
-    const ouvert = bouton.getAttribute("aria-expanded") === "true";
-    bouton.setAttribute("aria-expanded", String(!ouvert));
-    bouton.textContent = ouvert ? "Flux ‹" : "Replier ›";
-    bouton.title = ouvert ? "Ouvrir le tableau des flux" : "Replier le tableau des flux";
-    panneau.classList.toggle("replie", ouvert);
-    document.getElementById("contenu-flux").hidden = ouvert;
-    carte.invalidateSize();
+    ouvrirPanneauFlux(bouton.getAttribute("aria-expanded") !== "true");
     poserEtiquettes();
   });
 }
@@ -845,9 +862,9 @@ function brancherCommandes() {
       mettreAJour({ recentrer: true });
     });
   }
-  for (const id of ["boucles", "tracer"]) {
+  for (const [id, cle] of Object.entries(CASES)) {
     document.getElementById(id).addEventListener("change", (evenement) => {
-      etat[id] = evenement.target.checked;
+      etat[cle] = evenement.target.checked;
       mettreAJour();
     });
   }
@@ -870,8 +887,8 @@ function brancherCommandes() {
   }
   brancherSaisies();
   document.getElementById("par-defaut").addEventListener("click", () => {
-    const { boucles, tracer, seuil, max, apparence } = etatParDefaut(etat.mode);
-    Object.assign(etat, { boucles, tracer, seuil, max, apparence });
+    const { boucles, tracer, tracerCercles, seuil, max, apparence } = etatParDefaut(etat.mode);
+    Object.assign(etat, { boucles, tracer, tracerCercles, seuil, max, apparence });
     mettreAJour();
   });
   document.getElementById("sens").addEventListener("change", (evenement) => {

@@ -13,7 +13,7 @@
      d'ensemble ne recentre pas la carte : elle reste centrée sur 43,5° N, 4° E, au zoom 4,5,
      ce qui permet de viser la mer et les zones par leurs coordonnées. Vérifie : clic dans la mer,
      clic sur une zone, repli et réouverture du panneau des flux, réglages (curseurs et champs au
-     clavier), bulle « ? », polices.
+     clavier ; flux non tracés : tableau replié ; cercles non tracés), bulle « ? », polices.
      Le bilan s'écrit dans #resultat. -->
 <iframe id="cadre" width="1600" height="1000" src="/web/index.html#zone=DEP:13"></iframe>
 <pre id="resultat">en cours</pre>
@@ -173,17 +173,19 @@ async function lancer() {
   await taper("seuil", "99999", { sortir: true });
   verifier("seuil trop grand, en quittant le champ : ramené au plus fort flux", parametre("seuil") === String(plusFort)
     && nombre(el("#saisie-seuil").value) === plusFort && poids().length > 0 && poids().every((p) => p === plusFort), `${el("#saisie-seuil").value}, ${adresse()}`);
+  // Maximum de 7 avant le seuil de 1 : sans maximum (le défaut), le seuil de 1 en garderait 7 532.
+  await taper("max", "7");
+  verifier("maximum 7 tapé : dans l'adresse", parametre("max") === "7" && el("#saisie-max").value === "7", adresse());
   await taper("seuil", "0");
-  verifier("seuil 0 : ramené à 1", parametre("seuil") === "1" && el("#saisie-seuil").value === "1", adresse());
+  verifier("seuil 0 : ramené à 1 ; le maximum garde les 7 plus forts flux", parametre("seuil") === "1" && el("#saisie-seuil").value === "1"
+    && lignesDuTableau().length === 7, `${lignesDuTableau().length} flux, ${adresse()}`);
   await taper("seuil", "abc");
   verifier("saisie invalide : l'ancienne valeur revient", el("#saisie-seuil").value === "1" && parametre("seuil") === "1", el("#saisie-seuil").value);
   await taper("seuil", "77", { touche: "Escape" });
   verifier("Échap : la saisie est annulée", el("#saisie-seuil").value === "1" && parametre("seuil") === "1", el("#saisie-seuil").value);
   await taper("seuil", "50");
-  await taper("max", "7");
-  verifier("maximum 7 tapé : 7 flux, dans l'adresse", lignesDuTableau().length === 7 && parametre("max") === "7", `${lignesDuTableau().length} flux, ${adresse()}`);
   await taper("max", "tous");
-  verifier("maximum « tous » tapé : tous les flux, dans l'adresse", el("#saisie-max").value === "tous" && parametre("max") === "tous"
+  verifier("maximum « tous » tapé : tous les flux, le défaut (hors de l'adresse)", el("#saisie-max").value === "tous" && parametre("max") === null
     && lignesDuTableau().length === tous.length, `${lignesDuTableau().length} flux, ${adresse()}`);
   await taper("courbure", "33");
   verifier("courbure 33, hors du pas du curseur : gardée, dans l'adresse", el("#saisie-courbure").value === "33" && parametre("courbure") === "33", adresse());
@@ -195,18 +197,39 @@ async function lancer() {
   await taper("cercles", "-3");
   verifier("taille des cercles hors limites : ramenée à 40, puis à 10", cerclesAuPlus === "40" && el("#saisie-cercles").value === "10"
     && parametre("cercles") === "10", `${cerclesAuPlus}, ${adresse()}`);
+
+  // Flux non tracés : le tableau des flux se replie et la carte prend la place ; cercles non tracés.
+  const replieOuvert = () => bouton.getAttribute("aria-expanded") === "true" && !el("#contenu-flux").hidden;
   el("#tracer").click();
   await pause(50);
-  verifier("flux non tracés : dans l'adresse, plus de flux dans la légende", fenetre().location.hash.includes("tracer=0") && !/flux/i.test(el("#legende").textContent));
+  verifier("flux non tracés : dans l'adresse, plus de flux dans la légende", parametre("tracer") === "0" && !/flux/i.test(el("#legende").textContent));
+  verifier("flux non tracés : le tableau des flux se replie, la carte prend la place", !replieOuvert() && panneau.offsetWidth < 80
+    && el("#carte").clientWidth >= largeurCarte + largeurPanneau - 80, `${panneau.offsetWidth} px, carte ${el("#carte").clientWidth} px`);
+  cliquer(centreBouton(bouton));
+  await pause(50);
+  verifier("flux non tracés : le tableau se rouvre au bouton", replieOuvert() && parametre("tracer") === "0");
+  const etiquettes = () => doc().querySelectorAll(".etiquette").length;
+  const avecEtiquettes = etiquettes();
+  el("#tracer-cercles").click();
+  await pause(50);
+  verifier("cercles non tracés : dans l'adresse, ni étiquettes ni cercles dans la légende", parametre("demicercles") === "0" && avecEtiquettes > 0
+    && etiquettes() === 0 && !/Personnes par zone|dans la zone/.test(el("#legende").textContent) && /Personnes en vie/.test(el("#legende").textContent),
+    `${avecEtiquettes} → ${etiquettes()} étiquettes, ${adresse()}`);
+  el("#tracer").click();
+  await pause(50);
+  el("#tracer").click();
+  await pause(50);
+  verifier("flux décochés à nouveau : le tableau se replie encore", !replieOuvert());
   glisser("cercles", 30);
   await pause(50);
-  verifier("apparence : la taille des cercles va dans l'adresse et dans son champ", parametre("cercles") === "30" && el("#saisie-cercles").value === "30", fenetre().location.hash);
+  verifier("apparence : la taille des cercles va dans l'adresse et dans son champ", parametre("cercles") === "30" && el("#saisie-cercles").value === "30", adresse());
   el("#par-defaut").click();
   await pause(50);
-  verifier("réglages par défaut : l'adresse revient à la vue d'ensemble seule", fenetre().location.hash === "#mode=ensemble" && lignesDuTableau().length === tous.length,
-    fenetre().location.hash);
-  verifier("réglages par défaut : les champs aussi", el("#saisie-seuil").value === "50" && nombre(el("#saisie-max").value) === 1000
+  verifier("réglages par défaut : l'adresse revient à la vue d'ensemble seule", adresse() === "#mode=ensemble" && lignesDuTableau().length === tous.length, adresse());
+  verifier("réglages par défaut : les champs aussi", el("#saisie-seuil").value === "50" && el("#saisie-max").value === "tous"
     && el("#saisie-courbure").value === "20" && el("#saisie-personnes").value === "2,5", el("#saisie-max").value);
+  verifier("réglages par défaut : flux et cercles tracés, tableau rouvert, étiquettes revenues", el("#tracer").checked && el("#tracer-cercles").checked
+    && replieOuvert() && el("#carte").clientWidth === largeurCarte && etiquettes() > 0, `${el("#carte").clientWidth} px, ${etiquettes()} étiquettes`);
 
   // Polices servies avec le site.
   await doc().fonts.ready;

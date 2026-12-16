@@ -14,8 +14,8 @@ export const COLONNES = [
 ];
 export const MODES = ["nes_ici", "morts_ici", "ensemble"];
 export const SENS = ["avancer", "remonter"];
-/** Nombre maximum de flux affichés par défaut, dans tous les modes. */
-export const MAX_DEFAUT = 1000;
+/** Nombre maximum de flux affichés par défaut, dans tous les modes : aucun (« tous »). */
+export const MAX_DEFAUT = Infinity;
 /**
  * Réglages d'apparence : bornes, pas du curseur, décimales gardées et valeur par défaut. Au
  * clavier (ou dans l'adresse), toute valeur entre les bornes est gardée, même hors du pas du
@@ -487,8 +487,8 @@ export function formater(n) {
 }
 
 /**
- * État par défaut d'un mode : sans zone, gouttes masquées, flux tracés, seuil et sens du mode,
- * au plus MAX_DEFAUT flux, apparence par défaut.
+ * État par défaut d'un mode : sans zone, gouttes masquées, flux et cercles tracés, seuil et sens
+ * du mode, pas de maximum de flux (MAX_DEFAUT), apparence par défaut.
  */
 export function etatParDefaut(mode = "ensemble") {
   const apparence = Object.fromEntries(Object.entries(APPARENCE).map(([cle, r]) => [cle, r.defaut]));
@@ -497,6 +497,7 @@ export function etatParDefaut(mode = "ensemble") {
     zone: null,
     boucles: false,
     tracer: true,
+    tracerCercles: true,
     seuil: seuilParDefaut(mode),
     max: MAX_DEFAUT,
     sens: sensParDefaut(mode),
@@ -512,7 +513,8 @@ function lireEntier(texte) {
 
 /**
  * État de la carte lu dans l'adresse, par exemple
- * #mode=nes_ici&zone=DEP:75&boucles=1&tracer=0&seuil=15&max=tous&sens=remonter&cercles=30.
+ * #mode=nes_ici&zone=DEP:75&boucles=1&tracer=0&demicercles=0&seuil=15&max=200&sens=remonter&cercles=30
+ * (`tracer=0` : flux non tracés ; `demicercles=0` : cercles non tracés ; `cercles` est leur taille).
  * Ce qui manque ou ne vaut rien prend la valeur par défaut du mode (`etatParDefaut`) ; seuil et
  * maximum sont des entiers d'au moins 1, gardés tels quels (`max=tous` : pas de maximum),
  * l'apparence est ramenée à ses bornes.
@@ -524,6 +526,7 @@ export function lireEtat(hash) {
   etat.zone = parametres.get("zone") || null;
   etat.boucles = parametres.get("boucles") === "1";
   etat.tracer = parametres.get("tracer") !== "0";
+  etat.tracerCercles = parametres.get("demicercles") !== "0";
   etat.seuil = lireEntier(parametres.get("seuil")) ?? etat.seuil;
   etat.max = parametres.get("max") === "tous" ? Infinity : lireEntier(parametres.get("max")) ?? etat.max;
   if (SENS.includes(parametres.get("sens"))) etat.sens = parametres.get("sens");
@@ -538,6 +541,7 @@ export function ecrireEtat(etat) {
   if (etat.zone) parametres.set("zone", etat.zone);
   if (etat.boucles) parametres.set("boucles", "1");
   if (!etat.tracer) parametres.set("tracer", "0");
+  if (!etat.tracerCercles) parametres.set("demicercles", "0");
   if (etat.seuil !== defaut.seuil) parametres.set("seuil", String(etat.seuil));
   if (etat.max !== defaut.max) parametres.set("max", etat.max === Infinity ? "tous" : String(etat.max));
   if (etat.sens !== defaut.sens) parametres.set("sens", etat.sens);

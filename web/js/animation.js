@@ -8,7 +8,8 @@
 // tous les deux. Le demi-anneau donne le total ; à la date de la frise, le demi-disque bleu
 // compte les personnes pas encore nées, à leur zone de naissance, et le demi-disque orange les
 // personnes déjà mortes, à leur zone de décès : en avançant, les bleus se vident et les orange
-// se remplissent ; en remontant, l'inverse. Paquets et anneaux sont ceux qu'affiche la carte.
+// se remplissent ; en remontant, l'inverse. Paquets et anneaux sont ceux qu'affiche la carte ;
+// sans « Tracer les cercles », il n'y a ni demi-anneaux ni demi-disques.
 //
 // La frise s'ouvre au dernier mois, toutes les personnes mortes : en remontant, c'est le début
 // de la lecture, et le cercle de départ est plein avant qu'on la lance.
@@ -66,7 +67,7 @@ export function creerAnimation(carte, { surAvancement }) {
     ["lecture", "temps", "date", "vitesse", "compteurs"].map((id) => [id, document.getElementById(id)]),
   );
 
-  let selection = null; // { paquets, dessinables, maille, ancres, anneaux, trajets, xs, ys, rs, rayonDe, couleurs, dense }
+  let selection = null; // { paquets, dessinables, maille, ancres, anneaux, cercles, trajets, xs, ys, rs, rayonDe, couleurs, dense }
   let cle = null;
   let sens = "avancer";
   let debut = 0;
@@ -87,12 +88,13 @@ export function creerAnimation(carte, { surAvancement }) {
 
   /**
    * Nouvelle sélection. `anneaux` : [{ rang, bout, poids }], le total de chaque zone à chaque
-   * bout, du plus gros au plus petit. `rayonPersonne` : rayon du point d'une personne seule (px),
+   * bout, du plus gros au plus petit ; `cercles` : faux si les cercles ne sont pas tracés (ni
+   * demi-anneaux, ni demi-disques). `rayonPersonne` : rayon du point d'une personne seule (px),
    * `courbure` : celle des flux (le point suit le flux tracé). La date est gardée si la clé
    * (mode, zone, sens) ne change pas, par exemple quand on masque les boucles ou qu'on touche un
    * réglage ; sinon la lecture s'arrête et la date revient au dernier mois.
    */
-  function preparer({ cle: nouvelleCle, paquets, maille, ancres, anneaux, sens: nouveauSens, rayonDe, rayonPersonne, courbure, couleurs }) {
+  function preparer({ cle: nouvelleCle, paquets, maille, ancres, anneaux, cercles = true, sens: nouveauSens, rayonDe, rayonPersonne, courbure, couleurs }) {
     const nouvelle = nouvelleCle !== cle;
     cle = nouvelleCle;
     sens = nouveauSens;
@@ -116,7 +118,7 @@ export function creerAnimation(carte, { surAvancement }) {
     }));
     const taille = trajets.length;
     selection = {
-      paquets, dessinables, maille, ancres, anneaux, trajets, rayonDe, couleurs, dense,
+      paquets, dessinables, maille, ancres, anneaux, cercles, trajets, rayonDe, couleurs, dense,
       xs: new Float32Array(taille), ys: new Float32Array(taille), rs: new Float32Array(taille),
     };
     [debut, fin] = bornes;
@@ -205,25 +207,9 @@ export function creerAnimation(carte, { surAvancement }) {
     return { echelle: carte.options.crs.scale(carte.getZoom()), decalage: [origine.x + coin.x, origine.y + coin.y] };
   }
 
-  function dessiner() {
-    const taille = carte.getSize();
-    const ratio = window.devicePixelRatio || 1;
-    const [largeur, hauteur] = [Math.round(taille.x * ratio), Math.round(taille.y * ratio)];
-    if (canvas.width !== largeur || canvas.height !== hauteur) {
-      canvas.width = largeur;
-      canvas.height = hauteur;
-      canvas.style.width = `${taille.x}px`;
-      canvas.style.height = `${taille.y}px`;
-    }
-    // Le calque suit la carte quand on la fait glisser : on le recale sur le conteneur.
-    L.DomUtil.setPosition(canvas, carte.containerPointToLayerPoint([0, 0]));
-    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
-    ctx.clearRect(0, 0, taille.x, taille.y);
-    if (!selection) return;
-
-    const v = vue();
-    const { ancres, anneaux, couleurs, rayonDe, trajets, xs, ys, rs } = selection;
-
+  /** Demi-disques et demi-anneaux des deux bouts, quand les cercles sont tracés. */
+  function dessinerCercles(v) {
+    const { ancres, anneaux, couleurs, rayonDe } = selection;
     // Demi-disques : pas encore nées (bleu, à gauche) et déjà mortes (orange, à droite), les
     // plus gros dessous. Les centres sont arrondis au pixel, comme ceux des cercles de Leaflet
     // qui servent au survol.
@@ -249,6 +235,27 @@ export function creerAnimation(carte, { surAvancement }) {
       ctx.strokeStyle = couleurs[bout];
       ctx.stroke();
     }
+  }
+
+  function dessiner() {
+    const taille = carte.getSize();
+    const ratio = window.devicePixelRatio || 1;
+    const [largeur, hauteur] = [Math.round(taille.x * ratio), Math.round(taille.y * ratio)];
+    if (canvas.width !== largeur || canvas.height !== hauteur) {
+      canvas.width = largeur;
+      canvas.height = hauteur;
+      canvas.style.width = `${taille.x}px`;
+      canvas.style.height = `${taille.y}px`;
+    }
+    // Le calque suit la carte quand on la fait glisser : on le recale sur le conteneur.
+    L.DomUtil.setPosition(canvas, carte.containerPointToLayerPoint([0, 0]));
+    ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+    ctx.clearRect(0, 0, taille.x, taille.y);
+    if (!selection) return;
+
+    const v = vue();
+    const { cercles, couleurs, trajets, xs, ys, rs } = selection;
+    if (cercles) dessinerCercles(v);
 
     // Points des personnes en vie, sur leur arc ou leur goutte, à proportion de leur vie écoulée.
     let n = 0;
