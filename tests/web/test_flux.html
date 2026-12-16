@@ -146,30 +146,35 @@ test("affichage : un seul filtre pour les flux et les paquets (mode, zone, goutt
   const c = flux.affichage(EXPORT, etat("morts_ici", "DEP:59", false, flux.seuilParDefaut("morts_ici")), dessinable);
   verifier([c.flux, somme(c.paquets)], [[f("DEP:75", "DEP:59", 4), f("DEP:62", "DEP:59", 2)], 6]);
   verifier(flux.affichage(EXPORT, etat("morts_ici", "DEP:59", false, 3), dessinable).flux, [f("DEP:75", "DEP:59", 4)]);
-  verifier(["ensemble", "nes_ici", "morts_ici"].map(flux.seuilParDefaut), [10, 1, 1]);
+  verifier(["ensemble", "nes_ici", "morts_ici"].map(flux.seuilParDefaut), [50, 1, 1]);
 });
 
-test("crans des réglages : suite 1-2-5 jusqu'à ce que les données demandent, « tous » en dernier", () => {
+test("crans des réglages : suite 1-2-5 jusqu'à ce que les données demandent, valeur choisie comprise, « tous » en dernier", () => {
   verifier([1, 2, 5, 10, 50, 100].map(flux.suivant125), [2, 5, 10, 20, 100, 200]);
   verifier(flux.suite125(1, 164), [1, 2, 5, 10, 20, 50, 100]);
   verifier([flux.suite125(1, 1), flux.suite125(1, 0)], [[1], []]);
   verifier(flux.cransDuSeuil(164, 10), [1, 2, 5, 10, 20, 50, 100]);
-  verifier(flux.cransDuSeuil(164, 500), [1, 2, 5, 10, 20, 50, 100, 200, 500]); // le seuil choisi reste atteignable
+  verifier(flux.cransDuSeuil(164, 500), [1, 2, 5, 10, 20, 50, 100, 500]); // le seuil choisi reste atteignable
+  verifier(flux.cransDuSeuil(164, 15), [1, 2, 5, 10, 15, 20, 50, 100]); // tapé entre deux crans, il en devient un
   verifier(flux.cransDuSeuil(0, 1), [1]);
   verifier(flux.cransDuSeuil(1411000, 10).length, 19); // plusieurs périodes : les crans vont jusqu'au million
   const m = flux.cransDuMaximum(618);
   verifier([m.slice(0, -1), m.at(-1) === Infinity], [[1, 2, 5, 10, 20, 50, 100, 200, 500], true]);
   verifier([flux.cransDuMaximum(0).length, flux.cransDuMaximum(0)[0] === Infinity], [1, true]);
-  verifier(flux.rangDuCran(m, 1000), 9); // plus que de flux disponibles : « tous »
+  verifier(flux.rangDuCran(m, 1000), 9); // plus que de flux disponibles, sans être un cran : « tous »
   verifier(flux.rangDuCran(m, 200), 7);
   verifier(flux.rangDuCran(m, Infinity), 9);
+  const avecMax = flux.cransDuMaximum(618, 1000); // le maximum choisi est un cran, avant « tous »
+  verifier([avecMax.slice(0, -1), avecMax.at(-1) === Infinity, flux.rangDuCran(avecMax, 1000)], [[1, 2, 5, 10, 20, 50, 100, 200, 500, 1000], true, 9]);
+  verifier(flux.cransDuMaximum(618, 30).slice(0, 6), [1, 2, 5, 10, 20, 30]);
+  verifier(flux.cransDuMaximum(618, Infinity), m);
   verifier(flux.rangDuCran([1, 2, 5], 50), 2); // aucun cran n'atteint la valeur : le dernier
 });
 
-test("réglages d'apparence : dans leurs bornes, sur leur pas, valeur par défaut si ce n'est pas un nombre", () => {
-  const r = flux.APPARENCE.personnes; // de 1 à 6 px, pas de 0,5, 2,5 par défaut
-  verifier([null, "", "abc", "2.5", "2.7", "0", "99", "3"].map((v) => flux.borner(v, r)), [2.5, 2.5, 2.5, 2.5, 2.5, 1, 6, 3]);
-  verifier(flux.borner("33", flux.APPARENCE.courbure), 35);
+test("réglages d'apparence : dans leurs bornes, arrondis à leurs décimales, valeur par défaut si ce n'est pas un nombre", () => {
+  const r = flux.APPARENCE.personnes; // de 1 à 6 px, une décimale, 2,5 par défaut
+  verifier([null, "", "abc", "2.5", "2.7", "2.75", "0", "99", "3"].map((v) => flux.borner(v, r)), [2.5, 2.5, 2.5, 2.5, 2.7, 2.8, 1, 6, 3]);
+  verifier([flux.borner("33", flux.APPARENCE.courbure), flux.borner("33.4", flux.APPARENCE.courbure)], [33, 33]); // hors du pas du curseur
   for (const [cle, reglage] of Object.entries(flux.APPARENCE)) {
     verifier([cle, flux.borner(String(reglage.defaut), reglage)], [cle, reglage.defaut]);
     verifier([cle, reglage.min <= reglage.defaut && reglage.defaut <= reglage.max], [cle, true]);
@@ -348,27 +353,42 @@ test("étiquettes : les plus gros d'abord, sans chevauchement, dans le cadre", (
   verifier(flux.placerEtiquettes([c("Hors", 100, 5, 4)], [800, 600]), []);
 });
 
-test("état de l'adresse : valeurs par défaut du mode non écrites, seuil et maximum en 1-2-5, apparence bornée", () => {
+test("saisie au clavier : nombre exact, virgule ou point, ramené dans ses bornes ; null si ce n'est pas un nombre", () => {
+  const seuil = { min: 1, max: 164 };
+  verifier(["15", " 15 ", "1 000", "15.6", "0", "-3", "99999"].map((v) => flux.lireSaisie(v, seuil)), [15, 15, 164, 16, 1, 1, 164]);
+  verifier(["", "abc", "1e3", "15 personnes", "1,2,3", "tous"].map((v) => flux.lireSaisie(v, seuil)), [null, null, null, null, null, null]);
+  const max = { min: 1, tous: true }; // pas de plafond ; « tous » : Infinity
+  verifier(["tous", "Tous", "1 000", "7"].map((v) => flux.lireSaisie(v, max)), [Infinity, Infinity, 1000, 7]);
+  verifier(flux.lireSaisie(flux.formater(12345), max), 12345); // relit ce que le champ affiche (espace fine insécable)
+  const personnes = flux.APPARENCE.personnes;
+  verifier(["2,7", "2.7", ",5", "2,75", "10"].map((v) => flux.lireSaisie(v, personnes)), [2.7, 2.7, 1, 2.8, 6]);
+  verifier(flux.lireSaisie(flux.formater(2.5), personnes), 2.5);
+  verifier(["33", "999", "-3"].map((v) => flux.lireSaisie(v, flux.APPARENCE.cercles)), [33, 40, 10]);
+});
+
+test("état de l'adresse : valeurs par défaut du mode non écrites, seuil et maximum exacts, apparence bornée", () => {
   const defaut = flux.etatParDefaut;
   const avec = (mode, changements) => ({ ...defaut(mode), ...changements });
   verifier(flux.lireEtat(""), defaut("ensemble"));
-  verifier([defaut("ensemble").seuil, defaut("nes_ici").seuil, defaut("morts_ici").sens, defaut().max], [10, 1, "remonter", 1000]);
+  verifier([defaut("ensemble").seuil, defaut("nes_ici").seuil, defaut("morts_ici").sens, defaut().max], [50, 1, "remonter", 1000]);
   verifier([defaut().zone, defaut().boucles, defaut().tracer], [null, false, true]); // gouttes masquées, flux tracés
   verifier(flux.lireEtat("#mode=morts_ici&zone=DEP:2A&boucles=1"), avec("morts_ici", { zone: "DEP:2A", boucles: true }));
   verifier(flux.lireEtat("#mode=nimporte&zone=DEP:13&boucles=0"), avec("ensemble", { zone: "DEP:13" }));
-  verifier(flux.lireEtat("#mode=ensemble&seuil=50&sens=remonter&tracer=0"), avec("ensemble", { tracer: false, seuil: 50, sens: "remonter" }));
-  // seuil et maximum ramenés à la suite 1-2-5 ; ce qui ne vaut rien prend la valeur par défaut du mode
-  verifier(flux.lireEtat("#mode=nes_ici&seuil=7&max=300&sens=nul"), avec("nes_ici", { seuil: 5, max: 200 }));
+  verifier(flux.lireEtat("#mode=ensemble&seuil=20&sens=remonter&tracer=0"), avec("ensemble", { tracer: false, seuil: 20, sens: "remonter" }));
+  // seuil et maximum gardés tels quels, même entre deux crans ; ce qui ne vaut rien prend la valeur par défaut du mode
+  verifier(flux.lireEtat("#mode=nes_ici&seuil=7&max=300&sens=nul"), avec("nes_ici", { seuil: 7, max: 300 }));
+  verifier(flux.lireEtat("#seuil=15.4").seuil, 15);
   verifier(flux.lireEtat("#seuil=0&max=abc"), defaut("ensemble"));
   verifier(flux.lireEtat("#max=tous").max === Infinity, true);
-  verifier(flux.lireEtat("#cercles=99&courbure=33&noms=x").apparence, { ...defaut().apparence, cercles: 40, courbure: 35 });
+  verifier(flux.lireEtat("#cercles=99&courbure=33&personnes=2.7&noms=x").apparence, { ...defaut().apparence, cercles: 40, courbure: 33, personnes: 2.7 });
   const paris = avec("nes_ici", { zone: "PAYS:99352" });
   verifier(flux.ecrireEtat(paris), "#mode=nes_ici&zone=PAYS:99352");
   verifier(flux.lireEtat(flux.ecrireEtat(paris)), paris);
   verifier(flux.ecrireEtat(avec("morts_ici", { zone: "DEP:13" })), "#mode=morts_ici&zone=DEP:13");
   verifier(flux.ecrireEtat(avec("nes_ici", { zone: "DEP:75", seuil: 10 })), "#mode=nes_ici&zone=DEP:75&seuil=10");
-  const tout = avec("ensemble", { boucles: true, tracer: false, seuil: 50, max: Infinity, sens: "remonter", apparence: { ...defaut().apparence, cercles: 30 } });
-  verifier(flux.ecrireEtat(tout), "#mode=ensemble&boucles=1&tracer=0&seuil=50&max=tous&sens=remonter&cercles=30");
+  verifier(flux.ecrireEtat(avec("ensemble", { seuil: 15, max: 7 })), "#mode=ensemble&seuil=15&max=7");
+  const tout = avec("ensemble", { boucles: true, tracer: false, seuil: 20, max: Infinity, sens: "remonter", apparence: { ...defaut().apparence, cercles: 30 } });
+  verifier(flux.ecrireEtat(tout), "#mode=ensemble&boucles=1&tracer=0&seuil=20&max=tous&sens=remonter&cercles=30");
   const relu = flux.lireEtat(flux.ecrireEtat(tout));
   verifier([relu, relu.max === Infinity], [tout, true]);
 });

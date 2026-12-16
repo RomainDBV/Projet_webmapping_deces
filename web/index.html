@@ -39,45 +39,72 @@
 
       <div class="curseur">
         <div class="ligne">
-          <label for="seuil">Seuil : <output id="valeur-seuil" for="seuil"></output> personnes par flux</label>
+          <label for="saisie-seuil" id="libelle-seuil">Seuil</label>
+          <input type="text" class="saisie" id="saisie-seuil" data-reglage="seuil" inputmode="numeric" autocomplete="off" spellcheck="false">
+          <span class="unite">personnes par flux</span>
           <button type="button" class="aide" aria-label="Explication" data-aide="Un flux réunit les personnes nées dans une même zone et mortes dans une même zone. Seuls les flux d'au moins ce nombre de personnes sont affichés, sur la carte comme dans le tableau, les cercles et l'animation.">?</button>
         </div>
-        <input type="range" id="seuil" min="0" step="1" autocomplete="off">
+        <input type="range" id="seuil" min="0" step="1" aria-labelledby="libelle-seuil" autocomplete="off">
       </div>
       <div class="curseur">
         <div class="ligne">
-          <label for="max">Nombre maximum de flux : <output id="valeur-max" for="max"></output></label>
-          <button type="button" class="aide" aria-label="Explication" data-aide="Au-delà de ce nombre, seuls les flux les plus forts sont gardés, et tout l'affichage suit ce choix.">?</button>
+          <label for="saisie-max" id="libelle-max">Nombre maximum de flux</label>
+          <input type="text" class="saisie" id="saisie-max" data-reglage="max" autocomplete="off" spellcheck="false">
+          <button type="button" class="aide" aria-label="Explication" data-aide="Au-delà de ce nombre, seuls les flux les plus forts sont gardés, et tout l'affichage suit ce choix. Taper « tous » pour les garder tous.">?</button>
         </div>
-        <input type="range" id="max" min="0" step="1" autocomplete="off">
+        <input type="range" id="max" min="0" step="1" aria-labelledby="libelle-max" autocomplete="off">
       </div>
       <p class="note" id="nombre-flux"></p>
 
       <details class="apparence">
         <summary>Apparence</summary>
         <div class="curseur">
-          <label for="cercles">Taille des cercles : <output id="valeur-cercles" for="cercles"></output></label>
-          <input type="range" id="cercles" data-apparence="cercles" autocomplete="off">
+          <div class="ligne">
+            <label for="saisie-cercles" id="libelle-cercles">Taille des cercles</label>
+            <input type="text" class="saisie" id="saisie-cercles" data-reglage="cercles" inputmode="numeric" autocomplete="off" spellcheck="false">
+            <span class="unite">px</span>
+          </div>
+          <input type="range" id="cercles" data-apparence="cercles" aria-labelledby="libelle-cercles" autocomplete="off">
         </div>
         <div class="curseur">
-          <label for="epaisseur">Épaisseur des flux : <output id="valeur-epaisseur" for="epaisseur"></output></label>
-          <input type="range" id="epaisseur" data-apparence="epaisseur" autocomplete="off">
+          <div class="ligne">
+            <label for="saisie-epaisseur" id="libelle-epaisseur">Épaisseur des flux</label>
+            <input type="text" class="saisie" id="saisie-epaisseur" data-reglage="epaisseur" inputmode="decimal" autocomplete="off" spellcheck="false">
+            <span class="unite">px</span>
+          </div>
+          <input type="range" id="epaisseur" data-apparence="epaisseur" aria-labelledby="libelle-epaisseur" autocomplete="off">
         </div>
         <div class="curseur">
-          <label for="opacite">Opacité des flux : <output id="valeur-opacite" for="opacite"></output></label>
-          <input type="range" id="opacite" data-apparence="opacite" autocomplete="off">
+          <div class="ligne">
+            <label for="saisie-opacite" id="libelle-opacite">Opacité des flux</label>
+            <input type="text" class="saisie" id="saisie-opacite" data-reglage="opacite" inputmode="numeric" autocomplete="off" spellcheck="false">
+            <span class="unite">%</span>
+          </div>
+          <input type="range" id="opacite" data-apparence="opacite" aria-labelledby="libelle-opacite" autocomplete="off">
         </div>
         <div class="curseur">
-          <label for="courbure">Courbure des flux : <output id="valeur-courbure" for="courbure"></output></label>
-          <input type="range" id="courbure" data-apparence="courbure" autocomplete="off">
+          <div class="ligne">
+            <label for="saisie-courbure" id="libelle-courbure">Courbure des flux</label>
+            <input type="text" class="saisie" id="saisie-courbure" data-reglage="courbure" inputmode="numeric" autocomplete="off" spellcheck="false">
+            <span class="unite">%</span>
+          </div>
+          <input type="range" id="courbure" data-apparence="courbure" aria-labelledby="libelle-courbure" autocomplete="off">
         </div>
         <div class="curseur">
-          <label for="personnes">Taille des personnes : <output id="valeur-personnes" for="personnes"></output></label>
-          <input type="range" id="personnes" data-apparence="personnes" autocomplete="off">
+          <div class="ligne">
+            <label for="saisie-personnes" id="libelle-personnes">Taille des personnes</label>
+            <input type="text" class="saisie" id="saisie-personnes" data-reglage="personnes" inputmode="decimal" autocomplete="off" spellcheck="false">
+            <span class="unite">px</span>
+          </div>
+          <input type="range" id="personnes" data-apparence="personnes" aria-labelledby="libelle-personnes" autocomplete="off">
         </div>
         <div class="curseur">
-          <label for="noms">Noms de zones : <output id="valeur-noms" for="noms"></output></label>
-          <input type="range" id="noms" data-apparence="noms" autocomplete="off">
+          <div class="ligne">
+            <label for="saisie-noms" id="libelle-noms">Noms de zones</label>
+            <input type="text" class="saisie" id="saisie-noms" data-reglage="noms" inputmode="numeric" autocomplete="off" spellcheck="false">
+            <span class="unite">au plus</span>
+          </div>
+          <input type="range" id="noms" data-apparence="noms" aria-labelledby="libelle-noms" autocomplete="off">
         </div>
       </details>
       <button type="button" id="par-defaut">Réglages par défaut</button>

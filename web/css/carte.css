@@ -95,6 +95,7 @@
   --zone-choisie: #f6f3ec;
   --contour-choisi: #191919;
   --trait-carre: #808080;
+  --champ: #8c8c8c;
   --naissance: #1d66c4;
   --deces: #c4540c;
   --rail: #4d5560;
@@ -120,6 +121,7 @@
     --zone-choisie: #423e37;
     --contour-choisi: #efefef;
     --trait-carre: #8a8a8a;
+    --champ: #707070;
     --naissance: #4b9cf0;
     --deces: #e76624;
     --rail: #a3abb5;
@@ -268,7 +270,7 @@ input[type="range"] {
   accent-color: var(--lien);
 }
 
-/* Réglages : cases, curseurs (libellé et valeur au-dessus), apparence repliée. */
+/* Réglages : cases, curseurs (libellé, champ de saisie et unité au-dessus), apparence repliée. */
 .reglages {
   margin: 1rem 0;
   padding-top: 1rem;
@@ -293,9 +295,27 @@ input[type="range"] {
   display: block;
 }
 
-.curseur output {
+/* Champ d'un réglage : on y tape une valeur exacte (carte.js, « Réglages au clavier »). */
+.saisie {
+  flex: none;
+  width: 4.2rem;
+  padding: 0.05rem 0.3rem;
+  font: inherit;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+  text-align: right;
+  color: var(--texte);
+  background: var(--surface);
+  border: 1px solid var(--champ);
+  border-radius: 4px;
+}
+
+.saisie:disabled {
+  opacity: 0.5;
+}
+
+.unite {
+  color: var(--texte-2);
 }
 
 .curseur input[type="range"] {
@@ -379,8 +399,10 @@ input[type="range"] {
   font-variant-numeric: tabular-nums;
 }
 
-/* Pastilles de couleur devant un nombre ou un mot : la couleur porte le bout du trajet, le
-   texte reste à l'encre du texte (et la pastille n'entre pas dans le texte de la page). */
+/* Pastilles de couleur devant un nombre : la couleur porte le bout du trajet, le texte reste à
+   l'encre du texte (et la pastille n'entre pas dans le texte de la page). Naissances et décès
+   en losange, pour ne pas les confondre avec les cercles proportionnels ; personnes en vie en
+   rond, comme sur la carte. */
 .cle-naissance::before,
 .cle-deces::before,
 .cle-vivant::before {
@@ -391,6 +413,16 @@ input[type="range"] {
   margin-right: 0.3em;
   border-radius: 50%;
   vertical-align: 0.05em;
+}
+
+.cle-naissance::before,
+.cle-deces::before {
+  width: 0.5em;
+  height: 0.5em;
+  margin: 0 0.4em 0 0.1em; /* le losange déborde de son carré de 0,1 em de chaque côté */
+  border-radius: 0;
+  transform: rotate(45deg);
+  vertical-align: 0.1em;
 }
 
 .cle-naissance::before {

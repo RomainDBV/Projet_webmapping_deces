@@ -1,8 +1,9 @@
 // Carte Leaflet : fond, zones cliquables (un carré pour une zone sans contour ; un clic dans le
 // vide désélectionne), choix du mode, flux pondérés et gouttes des personnes nées et mortes dans
 // la même zone, demi-cercles aux deux bouts, étiquettes des plus gros cercles, recentrage sur la
-// zone choisie, réglages (gouttes, flux tracés ou non, seuil, nombre maximum de flux, apparence),
-// tableau des flux affichés dont le survol allume le flux. Tout ce qui est affiché part du même
+// zone choisie, réglages (gouttes, flux tracés ou non, seuil, nombre maximum de flux, apparence ;
+// chaque curseur a son champ, pour taper une valeur exacte), tableau des flux affichés dont le
+// survol allume le flux. Tout ce qui est affiché part du même
 // filtre (`affichage` dans flux.js). Cercles et personnes animées sont dessinés par animation.js,
 // les infobulles « ? » par aide.js ; les calculs sont dans flux.js. Ce module ne fait que dessiner
 // et relier les commandes.
@@ -29,6 +30,7 @@ import {
   formaterPart,
   GOUTTE,
   lireEtat,
+  lireSaisie,
   placerEtiquettes,
   rangDuCran,
   rayon,
@@ -69,15 +71,6 @@ const MOTIFS = {
 };
 const AIDE_CERCLES =
   "La surface d'un demi-cercle est proportionnelle au nombre de personnes : à gauche celles nées dans la zone, à droite celles qui y sont mortes. Pendant la lecture, le bleu se vide à chaque naissance et l'orange se remplit à chaque décès.";
-// Affichage des réglages d'apparence (APPARENCE, dans flux.js).
-const UNITES = {
-  cercles: (v) => `${formater(v)} px`,
-  epaisseur: (v) => `${formater(v)} px`,
-  opacite: (v) => `${formater(v)} %`,
-  courbure: (v) => `${formater(v)} %`,
-  personnes: (v) => `${formater(v)} px`,
-  noms: (v) => (v === 0 ? "aucun" : `${formater(v)} au plus`),
-};
 const GROUPES = [
   ["DEP:", "Départements"],
   ["COM:", "Collectivités d'outre-mer"],
@@ -122,6 +115,9 @@ let tri = { cle: "poids", croissant: false };
 let couleurs = {};
 let personnesRetenues = 0; // toutes les personnes de l'export
 let crans = { seuil: [1], max: [Infinity] }; // valeurs des positions des deux curseurs, refaites à chaque dessin
+// Bornes des valeurs tapées au clavier ; celles de l'apparence sont dans APPARENCE. Le seuil va
+// jusqu'au plus fort flux candidat (refait à chaque dessin), le maximum n'a pas de plafond.
+const limites = { seuil: { min: 1, max: Infinity }, max: { min: 1, tous: true } };
 
 // --- Outils -----------------------------------------------------------------------------
 
@@ -433,7 +429,7 @@ function effacerSurlignage() {
 // --- Étiquettes ---------------------------------------------------------------------------
 
 /**
- * Étiquettes des plus gros cercles visibles : nom de la zone et totaux (pastille bleue pour
+ * Étiquettes des plus gros cercles visibles : nom de la zone et totaux (losange bleu pour
  * les naissances, orange pour les décès). Replacées à chaque déplacement ou zoom : plus on
  * zoome, plus il y a de place. Leur nombre maximum est un réglage d'apparence.
  */
@@ -675,28 +671,30 @@ function ecrireTableau(dessin) {
   );
 }
 
-/** Place un curseur du filtre sur le cran de la valeur, et écrit la valeur de ce cran. */
-function regler(id, valeurs, valeur, texte) {
+/** Place un curseur du filtre sur le cran de la valeur ; curseur et champ attendent une zone dans les modes par zone. */
+function regler(id, valeurs, valeur, actif) {
   const curseur = document.getElementById(id);
-  const rang = rangDuCran(valeurs, valeur);
   curseur.max = String(valeurs.length - 1);
-  curseur.value = String(rang);
-  curseur.disabled = valeurs.length < 2;
-  document.getElementById(`valeur-${id}`).textContent = texte(valeurs[rang]);
+  curseur.value = String(rangDuCran(valeurs, valeur));
+  curseur.disabled = !actif || valeurs.length < 2;
+  document.getElementById(`saisie-${id}`).disabled = !actif;
 }
 
 /**
  * Curseurs du seuil et du nombre maximum de flux : leurs crans suivent les données (jusqu'au
- * plus fort flux, jusqu'au nombre de flux qui passent le seuil), puis le nombre de flux affichés.
+ * plus fort flux, jusqu'au nombre de flux qui passent le seuil) et comptent la valeur choisie,
+ * même tapée entre deux crans ; puis le nombre de flux affichés.
  */
 function ecrireFiltre(dessin) {
   const candidats = dessin ? dessin.candidats : [];
+  const plusFort = candidats.length ? candidats[0].poids : 1;
+  limites.seuil.max = plusFort;
   crans = {
-    seuil: cransDuSeuil(candidats.length ? candidats[0].poids : 1, etat.seuil),
-    max: cransDuMaximum(dessin ? dessin.auSeuil.length : 0),
+    seuil: cransDuSeuil(plusFort, etat.seuil),
+    max: cransDuMaximum(dessin ? dessin.auSeuil.length : 0, etat.max),
   };
-  regler("seuil", crans.seuil, etat.seuil, formater);
-  regler("max", crans.max, etat.max, (v) => (v === Infinity ? "tous" : formater(v)));
+  regler("seuil", crans.seuil, etat.seuil, Boolean(dessin));
+  regler("max", crans.max, etat.max, Boolean(dessin));
   const nombre = document.getElementById("nombre-flux");
   nombre.replaceChildren();
   if (dessin) nombre.append(chiffre(dessin.flux.length), " flux affichés sur ", chiffre(candidats.length));
@@ -727,6 +725,48 @@ function remplirChoix() {
   }
 }
 
+// --- Réglages au clavier --------------------------------------------------------------
+// Chaque curseur a son champ : on y tape une valeur exacte, même entre deux crans, validée par
+// Entrée ou en quittant le champ (Échap l'annule). Hors limites, elle est ramenée au minimum ou
+// au maximum ; une saisie qui n'est pas un nombre rend l'ancienne valeur. Comme le curseur, le
+// champ change l'état, donc l'adresse.
+
+function valeurDe(cle) {
+  return cle in APPARENCE ? etat.apparence[cle] : etat[cle];
+}
+
+/** Écrit la valeur dans le champ, aussi comme valeur d'origine : elle se lit alors dans la page. */
+function afficher(champ, valeur) {
+  champ.defaultValue = valeur === Infinity ? "tous" : formater(valeur);
+  champ.value = champ.defaultValue;
+}
+
+function validerSaisie(champ) {
+  const cle = champ.dataset.reglage;
+  const valeur = lireSaisie(champ.value, APPARENCE[cle] ?? limites[cle]);
+  if (valeur === null || valeur === valeurDe(cle)) {
+    afficher(champ, valeurDe(cle));
+    return;
+  }
+  if (cle in APPARENCE) etat.apparence[cle] = valeur;
+  else etat[cle] = valeur;
+  mettreAJour();
+}
+
+function brancherSaisies() {
+  for (const champ of document.querySelectorAll("[data-reglage]")) {
+    champ.addEventListener("keydown", (evenement) => {
+      if (evenement.key === "Enter") {
+        evenement.preventDefault();
+        validerSaisie(champ);
+      } else if (evenement.key === "Escape") {
+        afficher(champ, valeurDe(champ.dataset.reglage));
+      }
+    });
+    champ.addEventListener("blur", () => validerSaisie(champ));
+  }
+}
+
 /** Les commandes reprennent l'état : celui de l'adresse, sinon les valeurs par défaut. */
 function synchroniserCommandes() {
   for (const radio of document.querySelectorAll('input[name="mode"]')) radio.checked = radio.value === etat.mode;
@@ -734,11 +774,8 @@ function synchroniserCommandes() {
   document.getElementById("tracer").checked = etat.tracer;
   document.getElementById("choix-zone").value = zones.has(etat.zone) ? etat.zone : "";
   document.getElementById("sens").value = etat.sens;
-  for (const curseur of document.querySelectorAll("[data-apparence]")) {
-    const cle = curseur.dataset.apparence;
-    curseur.value = String(etat.apparence[cle]);
-    document.getElementById(`valeur-${cle}`).textContent = UNITES[cle](etat.apparence[cle]);
-  }
+  for (const curseur of document.querySelectorAll("[data-apparence]")) curseur.value = String(etat.apparence[curseur.dataset.apparence]);
+  for (const champ of document.querySelectorAll("[data-reglage]")) afficher(champ, valeurDe(champ.dataset.reglage));
 }
 
 /** Redessine tout l'état ; `recentrer` après le choix d'une zone ou d'un mode. */
@@ -831,6 +868,7 @@ function brancherCommandes() {
       mettreAJour();
     });
   }
+  brancherSaisies();
   document.getElementById("par-defaut").addEventListener("click", () => {
     const { boucles, tracer, seuil, max, apparence } = etatParDefaut(etat.mode);
     Object.assign(etat, { boucles, tracer, seuil, max, apparence });

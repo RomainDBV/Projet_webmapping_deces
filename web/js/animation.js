@@ -188,7 +188,7 @@ export function creerAnimation(carte, { surAvancement }) {
     el.temps.value = String(Math.round(t));
     el.date.textContent = formaterMois(Math.min(t, fin - 0.5));
     const { aNaitre, enVie, mortes } = comptesA(selection.paquets, selection.maille, t);
-    // La pastille de couleur vient du CSS (::before) : le texte reste « 12 en vie, 30 mortes… ».
+    // La pastille de couleur (losange, rond pour les vivants) vient du CSS (::before) : le texte reste « 12 en vie, 30 mortes… ».
     const chiffre = (n, classe) => Object.assign(document.createElement("span"), { className: `chiffre ${classe}`, textContent: formater(n) });
     el.compteurs.replaceChildren(
       "À cette date : ",

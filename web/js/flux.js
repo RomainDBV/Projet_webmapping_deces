@@ -17,16 +17,18 @@ export const SENS = ["avancer", "remonter"];
 /** Nombre maximum de flux affichés par défaut, dans tous les modes. */
 export const MAX_DEFAUT = 1000;
 /**
- * Réglages d'apparence : bornes, pas et valeur par défaut. Opacité et courbure sont en
- * pourcentages (la courbure est le décalage du point de contrôle, en part de la longueur du flux).
+ * Réglages d'apparence : bornes, pas du curseur, décimales gardées et valeur par défaut. Au
+ * clavier (ou dans l'adresse), toute valeur entre les bornes est gardée, même hors du pas du
+ * curseur, arrondie à ses décimales. Opacité et courbure sont en pourcentages (la courbure est
+ * le décalage du point de contrôle, en part de la longueur du flux).
  */
 export const APPARENCE = {
-  cercles: { min: 10, max: 40, pas: 1, defaut: 20 }, // px, rayon du plus grand cercle
-  epaisseur: { min: 2, max: 20, pas: 1, defaut: 9 }, // px, flux le plus fort
-  opacite: { min: 10, max: 100, pas: 5, defaut: 55 }, // %, des flux
-  courbure: { min: 0, max: 50, pas: 5, defaut: 20 }, // %
-  personnes: { min: 1, max: 6, pas: 0.5, defaut: 2.5 }, // px, rayon d'une personne seule
-  noms: { min: 0, max: 30, pas: 1, defaut: 12 }, // étiquettes au plus
+  cercles: { min: 10, max: 40, pas: 1, decimales: 0, defaut: 20 }, // px, rayon du plus grand cercle
+  epaisseur: { min: 2, max: 20, pas: 1, decimales: 1, defaut: 9 }, // px, flux le plus fort
+  opacite: { min: 10, max: 100, pas: 5, decimales: 0, defaut: 55 }, // %, des flux
+  courbure: { min: 0, max: 50, pas: 5, decimales: 0, defaut: 20 }, // %
+  personnes: { min: 1, max: 6, pas: 0.5, decimales: 1, defaut: 2.5 }, // px, rayon d'une personne seule
+  noms: { min: 0, max: 30, pas: 1, decimales: 0, defaut: 12 }, // étiquettes au plus
 };
 const NOMBRE = new Intl.NumberFormat("fr-FR");
 const POURCENTAGE = new Intl.NumberFormat("fr-FR", { style: "percent", maximumFractionDigits: 0 });
@@ -120,9 +122,9 @@ export function sensParDefaut(mode) {
   return mode === "morts_ici" ? "remonter" : "avancer";
 }
 
-/** Seuil par défaut, en personnes par flux : 10 en vue d'ensemble, aucun (1) pour une zone. */
+/** Seuil par défaut, en personnes par flux : 50 en vue d'ensemble, aucun (1) pour une zone. */
 export function seuilParDefaut(mode) {
-  return mode === "ensemble" ? 10 : 1;
+  return mode === "ensemble" ? 50 : 1;
 }
 
 /** Cercles : le poids de chaque zone au bout demandé ('naissance' ou 'deces'). */
@@ -159,9 +161,11 @@ export function affichage(donnees, etat, dessinable) {
   return { tous, candidats, auSeuil, flux, paquets };
 }
 
-// --- Crans des réglages ----------------------------------------------------------------------
+// --- Crans et saisie des réglages -----------------------------------------------------------
 // Les deux curseurs du filtre suivent la suite 1, 2, 5, 10, 20, 50… jusqu'à ce que les données
 // demandent : leurs crans s'étendent d'eux-mêmes quand les flux grossissent (plusieurs périodes).
+// La valeur choisie, tapée au clavier entre deux crans (15), devient un cran : curseur et champ
+// montrent toujours la même valeur.
 
 /** La valeur suivante de la suite 1, 2, 5, 10, 20, 50… */
 export function suivant125(v) {
@@ -175,14 +179,23 @@ export function suite125(debut, fin) {
   return valeurs;
 }
 
-/** Crans du seuil : de 1 au plus fort flux candidat, et au moins jusqu'au seuil choisi. */
-export function cransDuSeuil(plusFort, seuil) {
-  return suite125(1, Math.max(1, plusFort, seuil));
+/** Les crans, avec la valeur choisie à sa place si elle n'en est pas un. */
+function avecValeur(crans, valeur) {
+  return crans.includes(valeur) ? crans : [...crans, valeur].sort((a, b) => a - b);
 }
 
-/** Crans du nombre maximum de flux : la suite 1-2-5 sous le nombre de flux disponibles, puis « tous » (Infinity). */
-export function cransDuMaximum(disponibles) {
-  return [...suite125(1, disponibles - 1), Infinity];
+/** Crans du seuil : la suite 1-2-5 jusqu'au plus fort flux candidat, et le seuil choisi. */
+export function cransDuSeuil(plusFort, seuil) {
+  return avecValeur(suite125(1, Math.max(1, plusFort)), seuil);
+}
+
+/**
+ * Crans du nombre maximum de flux : la suite 1-2-5 sous le nombre de flux disponibles, le
+ * maximum choisi (sauf « tous »), puis « tous » (Infinity).
+ */
+export function cransDuMaximum(disponibles, max = Infinity) {
+  const crans = suite125(1, disponibles - 1);
+  return [...(max === Infinity ? crans : avecValeur(crans, max)), Infinity];
 }
 
 /** Rang du premier cran qui atteint la valeur ; le dernier si aucun ne l'atteint. */
@@ -191,12 +204,28 @@ export function rangDuCran(crans, valeur) {
   return rang === -1 ? crans.length - 1 : rang;
 }
 
-/** Ramène une valeur d'apparence dans ses bornes et sur son pas ; la valeur par défaut si ce n'est pas un nombre. */
+function arrondir(v, decimales) {
+  const facteur = 10 ** decimales;
+  return Math.round(v * facteur) / facteur;
+}
+
+/** Ramène une valeur d'apparence dans ses bornes, arrondie à ses décimales ; la valeur par défaut si ce n'est pas un nombre. */
 export function borner(valeur, reglage) {
   const v = valeur === null || valeur === "" ? NaN : Number(valeur);
   if (!Number.isFinite(v)) return reglage.defaut;
-  const crans = Math.round((Math.min(reglage.max, Math.max(reglage.min, v)) - reglage.min) / reglage.pas);
-  return Number((reglage.min + crans * reglage.pas).toFixed(6));
+  return arrondir(Math.min(reglage.max, Math.max(reglage.min, v)), reglage.decimales);
+}
+
+/**
+ * Valeur tapée dans le champ d'un réglage : un nombre (virgule ou point décimal, espaces
+ * ignorés) ramené dans [min, max] et arrondi à `decimales`, ou « tous » (Infinity) si le
+ * réglage l'accepte ; null si ce n'est pas un nombre : le champ reprend alors l'ancienne valeur.
+ */
+export function lireSaisie(texte, { min, max = Infinity, decimales = 0, tous = false }) {
+  const propre = String(texte).replace(/\s/g, "").replace(",", ".").toLowerCase();
+  if (tous && propre === "tous") return Infinity;
+  if (!/^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(propre)) return null;
+  return arrondir(Math.min(max, Math.max(min, Number(propre))), decimales);
 }
 
 /** Rôle d'un flux pour une zone mise en évidence : « part » (né là, mort ailleurs), « arrive » (l'inverse), sinon null. */
@@ -475,17 +504,18 @@ export function etatParDefaut(mode = "ensemble") {
   };
 }
 
-/** Un entier d'au moins 1 lu dans l'adresse, ramené à la suite 1-2-5 ; null sinon. */
-function lire125(texte) {
-  const v = texte === null ? NaN : Number(texte);
-  return Number.isFinite(v) && v >= 1 ? arrondi125(v) : null;
+/** Un nombre d'au moins 1 lu dans l'adresse, arrondi à l'entier ; null sinon. */
+function lireEntier(texte) {
+  const v = texte === null || texte === "" ? NaN : Number(texte);
+  return Number.isFinite(v) && v >= 1 ? Math.round(v) : null;
 }
 
 /**
  * État de la carte lu dans l'adresse, par exemple
- * #mode=nes_ici&zone=DEP:75&boucles=1&tracer=0&seuil=50&max=tous&sens=remonter&cercles=30.
+ * #mode=nes_ici&zone=DEP:75&boucles=1&tracer=0&seuil=15&max=tous&sens=remonter&cercles=30.
  * Ce qui manque ou ne vaut rien prend la valeur par défaut du mode (`etatParDefaut`) ; seuil et
- * maximum sont ramenés à la suite 1-2-5 (`max=tous` : pas de maximum), l'apparence à ses bornes.
+ * maximum sont des entiers d'au moins 1, gardés tels quels (`max=tous` : pas de maximum),
+ * l'apparence est ramenée à ses bornes.
  */
 export function lireEtat(hash) {
   const parametres = new URLSearchParams(hash.replace(/^#/, ""));
@@ -494,8 +524,8 @@ export function lireEtat(hash) {
   etat.zone = parametres.get("zone") || null;
   etat.boucles = parametres.get("boucles") === "1";
   etat.tracer = parametres.get("tracer") !== "0";
-  etat.seuil = lire125(parametres.get("seuil")) ?? etat.seuil;
-  etat.max = parametres.get("max") === "tous" ? Infinity : lire125(parametres.get("max")) ?? etat.max;
+  etat.seuil = lireEntier(parametres.get("seuil")) ?? etat.seuil;
+  etat.max = parametres.get("max") === "tous" ? Infinity : lireEntier(parametres.get("max")) ?? etat.max;
   if (SENS.includes(parametres.get("sens"))) etat.sens = parametres.get("sens");
   for (const [cle, reglage] of Object.entries(APPARENCE)) etat.apparence[cle] = borner(parametres.get(cle), reglage);
   return etat;

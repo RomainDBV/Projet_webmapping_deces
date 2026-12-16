@@ -12,7 +12,8 @@
      (elementFromPoint), avec pointerdown, mousedown, pointerup, mouseup puis click. La vue
      d'ensemble ne recentre pas la carte : elle reste centrée sur 43,5° N, 4° E, au zoom 4,5,
      ce qui permet de viser la mer et les zones par leurs coordonnées. Vérifie : clic dans la mer,
-     clic sur une zone, repli et réouverture du panneau des flux, réglages, bulle « ? », polices.
+     clic sur une zone, repli et réouverture du panneau des flux, réglages (curseurs et champs au
+     clavier), bulle « ? », polices.
      Le bilan s'écrit dans #resultat. -->
 <iframe id="cadre" width="1600" height="1000" src="/web/index.html#zone=DEP:13"></iframe>
 <pre id="resultat">en cours</pre>
@@ -42,7 +43,9 @@ const fenetre = () => cadre.contentWindow;
 const doc = () => cadre.contentDocument;
 const el = (selecteur) => doc().querySelector(selecteur);
 const lignesDuTableau = () => [...doc().querySelectorAll("#tableau tbody tr")].map((tr) => [...tr.cells].map((td) => td.textContent));
-const zoneDeLAdresse = () => new URLSearchParams(fenetre().location.hash.slice(1)).get("zone");
+const parametre = (cle) => new URLSearchParams(fenetre().location.hash.slice(1)).get(cle);
+const zoneDeLAdresse = () => parametre("zone");
+const nombre = (texte) => Number(texte.replace(/\s/g, "").replace(",", ".")); // « 1 000 », « 2,5 »
 
 /** Point de la page (du cadre) d'une latitude et d'une longitude, pour la vue d'ouverture. */
 function pointDe(lat, lng) {
@@ -146,16 +149,64 @@ async function lancer() {
   const auPlusHaut = lignesDuTableau().length;
   verifier("seuil au plus haut cran : moins de flux, seuil dans l'adresse", auPlusHaut > 0 && auPlusHaut < tous.length && /seuil=\d+/.test(fenetre().location.hash),
     `${auPlusHaut} flux, ${fenetre().location.hash}`);
+  verifier("curseur → champ : le champ montre la valeur du cran", nombre(el("#saisie-seuil").value) === Number(parametre("seuil")), el("#saisie-seuil").value);
+
+  // Réglages au clavier : valeur exacte entre deux crans, validée par Entrée ou en quittant le
+  // champ, ramenée dans ses bornes ; saisie invalide ou annulée ; maximum « tous » ; apparence.
+  const taper = async (id, texte, { sortir = false, touche = "Enter" } = {}) => {
+    const champ = el(`#saisie-${id}`);
+    champ.value = texte;
+    if (sortir) champ.dispatchEvent(new (fenetre().FocusEvent)("blur"));
+    else champ.dispatchEvent(new (fenetre().KeyboardEvent)("keydown", { key: touche, bubbles: true, cancelable: true }));
+    await pause(50);
+  };
+  const poids = () => lignesDuTableau().map((ligne) => nombre(ligne[2]));
+  const adresse = () => fenetre().location.hash;
+  await taper("seuil", "15");
+  verifier("seuil 15 tapé + Entrée : dans l'adresse, flux d'au moins 15 personnes, dont sous 20", parametre("seuil") === "15"
+    && poids().every((p) => p >= 15) && poids().some((p) => p < 20), adresse());
+  verifier("champ → curseur : 15 devient un cran, après 1, 2, 5 et 10", el("#seuil").value === "4" && el("#saisie-seuil").value === "15", el("#seuil").value);
+  glisser("seuil", 3);
+  await pause(50);
+  verifier("curseur → champ : 10", el("#saisie-seuil").value === "10" && parametre("seuil") === "10", `${el("#saisie-seuil").value}, ${adresse()}`);
+  const plusFort = Math.max(...tous.map((ligne) => nombre(ligne[2])));
+  await taper("seuil", "99999", { sortir: true });
+  verifier("seuil trop grand, en quittant le champ : ramené au plus fort flux", parametre("seuil") === String(plusFort)
+    && nombre(el("#saisie-seuil").value) === plusFort && poids().length > 0 && poids().every((p) => p === plusFort), `${el("#saisie-seuil").value}, ${adresse()}`);
+  await taper("seuil", "0");
+  verifier("seuil 0 : ramené à 1", parametre("seuil") === "1" && el("#saisie-seuil").value === "1", adresse());
+  await taper("seuil", "abc");
+  verifier("saisie invalide : l'ancienne valeur revient", el("#saisie-seuil").value === "1" && parametre("seuil") === "1", el("#saisie-seuil").value);
+  await taper("seuil", "77", { touche: "Escape" });
+  verifier("Échap : la saisie est annulée", el("#saisie-seuil").value === "1" && parametre("seuil") === "1", el("#saisie-seuil").value);
+  await taper("seuil", "50");
+  await taper("max", "7");
+  verifier("maximum 7 tapé : 7 flux, dans l'adresse", lignesDuTableau().length === 7 && parametre("max") === "7", `${lignesDuTableau().length} flux, ${adresse()}`);
+  await taper("max", "tous");
+  verifier("maximum « tous » tapé : tous les flux, dans l'adresse", el("#saisie-max").value === "tous" && parametre("max") === "tous"
+    && lignesDuTableau().length === tous.length, `${lignesDuTableau().length} flux, ${adresse()}`);
+  await taper("courbure", "33");
+  verifier("courbure 33, hors du pas du curseur : gardée, dans l'adresse", el("#saisie-courbure").value === "33" && parametre("courbure") === "33", adresse());
+  await taper("personnes", "2,7", { sortir: true });
+  verifier("taille des personnes 2,7 (virgule), en quittant le champ : 2.7 dans l'adresse", el("#saisie-personnes").value === "2,7"
+    && parametre("personnes") === "2.7", adresse());
+  await taper("cercles", "999");
+  const cerclesAuPlus = el("#saisie-cercles").value;
+  await taper("cercles", "-3");
+  verifier("taille des cercles hors limites : ramenée à 40, puis à 10", cerclesAuPlus === "40" && el("#saisie-cercles").value === "10"
+    && parametre("cercles") === "10", `${cerclesAuPlus}, ${adresse()}`);
   el("#tracer").click();
   await pause(50);
   verifier("flux non tracés : dans l'adresse, plus de flux dans la légende", fenetre().location.hash.includes("tracer=0") && !/flux/i.test(el("#legende").textContent));
   glisser("cercles", 30);
   await pause(50);
-  verifier("apparence : la taille des cercles va dans l'adresse", fenetre().location.hash.includes("cercles=30"), fenetre().location.hash);
+  verifier("apparence : la taille des cercles va dans l'adresse et dans son champ", parametre("cercles") === "30" && el("#saisie-cercles").value === "30", fenetre().location.hash);
   el("#par-defaut").click();
   await pause(50);
   verifier("réglages par défaut : l'adresse revient à la vue d'ensemble seule", fenetre().location.hash === "#mode=ensemble" && lignesDuTableau().length === tous.length,
     fenetre().location.hash);
+  verifier("réglages par défaut : les champs aussi", el("#saisie-seuil").value === "50" && nombre(el("#saisie-max").value) === 1000
+    && el("#saisie-courbure").value === "20" && el("#saisie-personnes").value === "2,5", el("#saisie-max").value);
 
   // Polices servies avec le site.
   await doc().fonts.ready;

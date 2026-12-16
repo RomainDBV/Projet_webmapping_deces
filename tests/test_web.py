@@ -99,6 +99,15 @@ def _texte(dom: str, identifiant: str) -> str:
     return html.unescape(re.sub(r"<[^>]+>", " ", trouve.group(2)))
 
 
+def _valeur(dom: str, identifiant: str) -> str:
+    """La valeur d'un champ, écrite par la page comme valeur d'origine (attribut value)."""
+    champ = re.search(rf'<input[^>]*\bid="{identifiant}"[^>]*>', dom)
+    assert champ, f"champ #{identifiant} absent du DOM"
+    valeur = re.search(r'\bvalue="([^"]*)"', champ.group(0))
+    assert valeur, f"champ #{identifiant} sans valeur"
+    return html.unescape(valeur.group(1))
+
+
 # --- Page statique --------------------------------------------------------------------
 
 
@@ -147,11 +156,11 @@ def _nombre(n: int) -> str:
     return f"{n:,}".replace(",", " ")
 
 
-def _affichage(mode: str, zone: str | None) -> tuple[list[list[int]], int]:
-    """Les paquets que la page doit afficher avec les réglages par défaut, recalculés ici sans le
-    JavaScript, et le nombre de flux candidats (avant le seuil) : gouttes masquées, deux bouts
-    ancrés, en vue d'ensemble les flux de la zone s'il y en a une, flux d'au moins 10 personnes en
-    vue d'ensemble (1 pour une zone), 1 000 flux au plus."""
+def _affichage(mode: str, zone: str | None, seuil: int) -> tuple[list[list[int]], int]:
+    """Les paquets que la page doit afficher avec les réglages par défaut, sauf le seuil,
+    recalculés ici sans le JavaScript, et le nombre de flux candidats (avant le seuil) : gouttes
+    masquées, deux bouts ancrés, en vue d'ensemble les flux de la zone s'il y en a une, flux d'au
+    moins `seuil` personnes, 1 000 flux au plus."""
     export = json.loads(PAQUETS.read_text(encoding="utf-8"))
     entites = json.loads(ZONES.read_text(encoding="utf-8"))["features"]
     ancrees = {e["properties"]["zone"] for e in entites if e["properties"]["zone"] and e["properties"]["ancre"]}
@@ -166,7 +175,6 @@ def _affichage(mode: str, zone: str | None) -> tuple[list[list[int]], int]:
     poids: dict[tuple[int, int], int] = {}
     for p in paquets:
         poids[(p[0], p[1])] = poids.get((p[0], p[1]), 0) + p[5]
-    seuil = 10 if mode == "ensemble" else 1
     gardes = {couple for couple, n in poids.items() if n >= seuil}
     assert len(gardes) <= 1000, "le maximum par défaut couperait : refaire ce calcul"
     return [p for p in paquets if (p[0], p[1]) in gardes], len(poids)
@@ -175,18 +183,20 @@ def _affichage(mode: str, zone: str | None) -> tuple[list[list[int]], int]:
 @avec_navigateur
 @avec_donnees
 @pytest.mark.parametrize(
-    "adresse, mode, zone",
+    "adresse, mode, zone, seuil",
     [
-        pytest.param("", "ensemble", None, id="vue d'ensemble par défaut : seuil 10, gouttes masquées"),
-        pytest.param("#zone=DEP:13", "ensemble", "DEP:13", id="vue d'ensemble des Bouches-du-Rhône : leurs seuls flux"),
-        pytest.param("#mode=nes_ici&zone=DEP:75", "nes_ici", "DEP:75", id="Paris, nées ici"),
-        pytest.param("#mode=morts_ici&zone=DEP:13", "morts_ici", "DEP:13", id="Bouches-du-Rhône, mortes ici : en remontant, le cercle de départ est plein"),
+        pytest.param("", "ensemble", None, 50, id="vue d'ensemble par défaut : seuil 50, gouttes masquées"),
+        pytest.param("#seuil=15", "ensemble", None, 15, id="seuil tapé entre deux crans : 15 personnes par flux"),
+        pytest.param("#zone=DEP:13", "ensemble", "DEP:13", 50, id="vue d'ensemble des Bouches-du-Rhône : leurs seuls flux"),
+        pytest.param("#mode=nes_ici&zone=DEP:75", "nes_ici", "DEP:75", 1, id="Paris, nées ici"),
+        pytest.param("#mode=morts_ici&zone=DEP:13", "morts_ici", "DEP:13", 1, id="Bouches-du-Rhône, mortes ici : en remontant, le cercle de départ est plein"),
     ],
 )
-def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str, zone: str | None) -> None:
+def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str, zone: str | None, seuil: int) -> None:
     """Un seul filtre : résumé, tableau, nombre de flux et compteurs donnent les mêmes personnes.
-    La frise s'ouvre au dernier mois, toutes mortes : en remontant, c'est le début de la lecture."""
-    paquets, candidats = _affichage(mode, zone)
+    La frise s'ouvre au dernier mois, toutes mortes : en remontant, c'est le début de la lecture.
+    Les champs des réglages montrent le seuil (par défaut, ou exact s'il est dans l'adresse)."""
+    paquets, candidats = _affichage(mode, zone, seuil)
     total = sum(p[5] for p in paquets)
     couples = {(p[0], p[1]) for p in paquets}
     dom = _dom(f"{serveur}/web/index.html{adresse}", tmp_path)
@@ -199,8 +209,9 @@ def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str,
     assert f"0 en vie, {_nombre(total)} mortes, 0 pas encore nées" in _simple(_texte(dom, "compteurs"))
     assert "Déjà mortes à cette date" in _simple(_texte(dom, "legende"))
     assert _simple(_texte(dom, "nombre-flux")) == f"{_nombre(len(couples))} flux affichés sur {_nombre(candidats)}"
-    assert _simple(_texte(dom, "valeur-seuil")) == ("10" if mode == "ensemble" else "1")  # le seuil par défaut du mode
-    assert _simple(_texte(dom, "valeur-max")) == "tous"  # moins de 1 000 flux : le maximum ne coupe rien
+    assert _simple(_valeur(dom, "saisie-seuil")) == str(seuil)
+    assert _simple(_valeur(dom, "saisie-max")) == "1 000"  # le maximum par défaut, qui ne coupe rien ici
+    assert _valeur(dom, "saisie-personnes") == "2,5"  # apparence : virgule décimale
     visibles = re.sub(r"<script.*?</script>|<[^>]+>", " ", dom, flags=re.S)
     visibles += " ".join(re.findall(r'(?:data-aide|aria-label|title)="([^"]*)"', dom))  # infobulles et libellés
     for mot in ("arc", "arcs", "paquet", "paquets", "point", "points"):  # vocabulaire : flux, personnes, zone
@@ -212,7 +223,8 @@ def test_page_de_la_carte(serveur: str, tmp_path: Path, adresse: str, mode: str,
 def test_interactions_de_la_carte(serveur: str, tmp_path: Path) -> None:
     """Clics de souris dans un cadre : clic dans la mer (désélectionne), sur une zone (la choisit),
     repli et réouverture du panneau des flux (la carte et l'animation prennent la place) ;
-    infobulle « ? » ; polices servies avec le site. Voir tests/web/test_carte.html."""
+    réglages au curseur et au clavier (valeur exacte, bornes, saisie invalide) ; infobulle « ? » ;
+    polices servies avec le site. Voir tests/web/test_carte.html."""
     resultat = _texte(_dom(f"{serveur}/tests/web/test_carte.html", tmp_path), "resultat")
     echecs = [ligne for ligne in resultat.splitlines() if ligne.startswith("ECHEC")]
     assert echecs == []

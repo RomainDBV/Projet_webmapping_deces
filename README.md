@@ -54,7 +54,7 @@ aucun des deux n'est trouvé.
 Sur la carte : choisir un mode et une zone (la carte se recentre sur la zone et
 ses flux ; en vue d'ensemble, seuls les flux de la zone restent), régler dans la
 colonne de gauche le seuil, le nombre maximum de flux, les gouttes, le tracé des
-flux et l'apparence, puis lire la frise sous la carte : chaque personne avance de
+flux et l'apparence (au curseur, ou en tapant une valeur exacte), puis lire la frise sous la carte : chaque personne avance de
 son lieu de naissance à son lieu de décès au fil de sa vie, en avançant ou en
 remontant le temps. Chaque zone a deux cercles, bleu pour les naissances et orange
 pour les décès, qui se vident ou se remplissent ; les personnes nées et mortes dans
